@@ -43,15 +43,15 @@ BLOBS=$(mktemp)
 i=0
 for f in "${FILES[@]}"; do
   i=$((i+1))
-  SHA=$(python - "$f" <<'PY'
-import base64,json,subprocess,sys
+  SHA=$(GH_TOKEN="$GH_TOKEN" GH_OWNER="$OWNER" GH_REPO="$REPO" python - "$f" <<'PY'
+import base64,os,json,subprocess,sys
 p=sys.argv[1]
 data=open(p,'rb').read()
 payload=json.dumps({"content":base64.b64encode(data).decode(),"encoding":"base64"}).encode()
 out=subprocess.check_output(["curl","-s","--fail","--max-time","60","-X","POST",
-  "-H","Authorization: Bearer "+__import__("os").environ["GH_TOKEN"],
+  "-H","Authorization: Bearer "+os.environ["GH_TOKEN"],
   "-H","Content-Type: application/json","--data-binary","@-",
-  "https://api.github.com/repos/"+__import__("os").environ["GH_OWNER"]+"/"+__import__("os").environ["GH_REPO"]+"/git/blobs"],
+  "https://api.github.com/repos/"+os.environ["GH_OWNER"]+"/"+os.environ["GH_REPO"]+"/git/blobs"],
   input=payload)
 print(json.loads(out)["sha"])
 PY
