@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="punch_service_summary">到点拉起钉钉后，自动点「工作台 → 考勤打卡 → 打卡」</string>
+    <string name="punch_service_desc">开启后，定时到点自动把钉钉拉到最前，并替你点击考勤页的「打卡」按钮。\n\n它只读取钉钉的界面文字来定位按钮，不会读取聊天内容，也不会把任何内容上传。随时可以在「设置 → 无障碍」里关闭。\n\n若公司要求定位、拍照或人脸校验，仍需你在钉钉里手动完成。</string>
+</resources>

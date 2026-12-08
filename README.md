@@ -1,0 +1,92 @@
+# 智能定时器（SmartTimer）
+
+一个 Android 精准定时工具：到点用系统闹钟级别的精度把你需要的 App 拉到最前面，可配合自动点击完成打卡，并支持短信 / 云端双通道远程控制。
+
+> 当前版本 **v1.9.5**（`com.smarttimer.exact`，minSdk 24 / targetSdk 34）
+
+## 功能
+
+| 模块 | 说明 |
+|---|---|
+| 精准定时 | 使用 `AlarmManager.setAlarmClock()`，需要「闹钟和提醒」权限；重启后自动恢复 |
+| 到点拉起应用 | 默认拉起钉钉，也可选任意已安装应用（`QUERY_ALL_PACKAGES` + 多策略启动） |
+| 重复规则 | 仅一次 / 每天 / 工作日 / 周末 / 自定义星期 |
+| 触发精度 | 准时、提前 0–300 秒随机、延后 0–300 秒随机；每次排期重新掷点，避免固定秒数被识别为脚本 |
+| 独立开关 | 每条定时单独启用 / 停用；点条目进入编辑 |
+| 一次性任务顺延 | 停用期间错过触发点，再次启用时自动顺延到下一天 |
+| 自动打卡 | 拉起应用后按校准坐标点击目标按钮，截图比对确认结果。**默认关闭**，需在设置里显式开启 |
+| 远程控制 | 短信指令 + 云端指令（Supabase），支持状态 / 启用 / 停用 / 删除 / 改时间 / 改重复 / 全部启用 / 全部停用 |
+| 内置控制台 | App 内 WebView 直接打开控制台，凭「设备码 + 口令」控制本机或另一台手机 |
+
+> 注：远程「新增定时」目前未实现，`RemoteCommandParser` 中没有对应指令，需在手机上手动添加。
+
+## 目录结构
+
+```
+smarttimer-app/        Android 工程（Kotlin，无第三方 UI 依赖）
+  app/src/main/java/com/smarttimer/exact/   源码
+  app/src/main/assets/console.html          App 内置控制台页面
+  supabase-setup.sql                        云端建表脚本（st_commands / st_state）
+smarttimer-console/    网页版远程控制台（纯静态，零外部依赖）
+  console.html          页面源文件
+  deploy.sh             Cloudflare Pages 一键发布脚本
+exacttimer/            同一套源码的精简库副本（供其他工程引用）
+BUILD.md               版本演进与真机验证记录
+```
+
+## 构建
+
+```bash
+export JAVA_HOME=/path/to/jdk17
+./gradlew assembleRelease      # 或 gradle -p . assembleRelease
+# 产物：app/build/outputs/apk/release/app-release.apk
+```
+
+签名信息从项目根目录的 `keystore.properties` 读取（已在 `.gitignore` 中排除，参考 `keystore.properties.example`）。该文件不存在时，release 包为未签名状态，构建不会失败。
+
+```properties
+storeFile=keystore/smarttimer.jks
+storePassword=***
+keyAlias=smarttimer
+keyPassword=***
+```
+
+`local.properties` 里的 `sdk.dir` 同样只存在于本机，不入库。
+
+## 远程控制
+
+### 两条通道
+
+- **短信**：白名单号码发指令免口令；其它号码必须带口令。指令格式见 `RemoteCommandParser`，例如
+  `定时器 状态`、`定时器 停用 2`、`定时器 删除 2`、`定时器 改时间 2 08:30`、`定时器 全部停用`。
+- **云端**：手机端开启「云端指令控制」后每 5 分钟轮询一次 Supabase `st_commands`，执行结果写回该行并上报状态快照到 `st_state`。
+
+### 多设备隔离
+
+每台手机有独立设备码（形如 `st-fpfvrb`，首次启动自动生成，可在「远程控制」设置里查看/修改）。指令与状态都按 `device` 字段隔离，因此同一套云端可以被多台手机共用，互不抢占指令。**两台手机设备码不能相同。**
+
+### 使用方式
+
+1. 被控手机：开启云端指令控制 → 首页「远程控制台」卡片查看设备码，设置口令。
+2. 控制端：
+   - 另一台装同款 App → 「控制另一台手机」→ 填设备码 + 口令；
+   - 或浏览器打开网页控制台 `https://smarttimer-console.pages.dev` → 填被控设备码 + 口令。
+
+### 云端配置
+
+在 Supabase 执行 `smarttimer-app/supabase-setup.sql` 建表与 RLS 策略，然后把项目 URL 与 publishable(anon) key 填进 `CloudConfig.kt`。anon key 属于公开可分发凭证，安全性由 RLS 保证；**绝不要把 `service_role` key 写进客户端**。
+
+## 网页控制台发布
+
+```bash
+cd smarttimer-console
+CF_TOKEN=<Cloudflare API Token> ./deploy.sh    # 发布到 Cloudflare Pages
+```
+
+`deploy.sh` 会复制 `console.html` 为 `dist/index.html` 后用 Wrangler 上传，令牌只从环境变量读取，不落盘。
+
+> 经验：Cloudflare `workers.dev` 子域在部分网络下不可达，`pages.dev` 可正常访问；Supabase 自带域名无法托管可渲染的 HTML（Storage 与 Edge Function 的 GET 都会被强制改写为 `text/plain`）。
+
+## 免责说明
+
+本项目用于个人的定时提醒与自动化操作。请遵守目标 App 的服务条款与所在地法律法规，自动化点击产生的后果由使用者自行承担。

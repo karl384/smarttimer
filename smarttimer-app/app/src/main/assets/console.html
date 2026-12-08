@@ -1,0 +1,311 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>智能定时器 · 远程控制台</title>
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  body {
+    font-family: -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif;
+    background: #f4f5f7; color: #111827; padding: 20px; max-width: 760px; margin: 0 auto;
+  }
+  h1 { font-size: 22px; margin-bottom: 4px; }
+  .sub { font-size: 12px; color: #9ca3af; margin-bottom: 18px; line-height: 1.6; }
+  .card {
+    background: #fff; border-radius: 16px; padding: 16px 18px; margin-bottom: 14px;
+    box-shadow: 0 1px 2px rgba(0,0,0,.04);
+  }
+  .card h2 { font-size: 14px; color: #6b7280; font-weight: 600; margin-bottom: 10px; }
+  input, select {
+    width: 100%; padding: 10px 12px; border: 1px solid #e5e7eb; border-radius: 10px;
+    font-size: 15px; outline: none; margin-bottom: 10px; background: #fff;
+  }
+  input:focus, select:focus { border-color: #2563eb; }
+  button {
+    background: #2563eb; color: #fff; border: none; border-radius: 10px;
+    padding: 10px 18px; font-size: 14px; cursor: pointer;
+  }
+  button:disabled { background: #93c5fd; cursor: default; }
+  button.ghost { background: #f3f4f6; color: #374151; }
+  button.danger { background: #fef2f2; color: #dc2626; }
+  button.ok { background: #ecfdf5; color: #059669; }
+  .chips { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 10px; }
+  .chip {
+    background: #eff6ff; color: #1d4ed8; border-radius: 8px; padding: 6px 12px;
+    font-size: 13px; cursor: pointer;
+  }
+  .chip.warn { background: #fef2f2; color: #dc2626; }
+  .timer { padding: 12px 0; border-bottom: 1px solid #f3f4f6; }
+  .timer:last-child { border-bottom: none; }
+  .timer .name { font-weight: 600; font-size: 15px; }
+  .timer .meta { font-size: 12px; color: #6b7280; margin-top: 3px; }
+  .ops { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
+  .ops button { padding: 6px 12px; font-size: 12px; border-radius: 8px; }
+  .badge { font-size: 11px; border-radius: 6px; padding: 3px 8px; font-weight: 600; }
+  .badge.on { background: #dcfce7; color: #059669; }
+  .badge.off { background: #f3f4f6; color: #9ca3af; }
+  .log { font-size: 12px; color: #6b7280; padding: 8px 0; border-bottom: 1px dashed #f3f4f6; }
+  .log .ok { color: #059669; }
+  .log .fail { color: #dc2626; }
+  .log .cmd { color: #111827; font-weight: 600; }
+  .note { font-size: 12px; color: #9ca3af; margin-top: 8px; line-height: 1.6; }
+  .empty { color: #9ca3af; font-size: 13px; padding: 12px 0; }
+  .toast {
+    position: fixed; left: 50%; bottom: 30px; transform: translateX(-50%);
+    background: #111827; color: #fff; padding: 10px 20px; border-radius: 10px;
+    font-size: 13px; opacity: 0; transition: opacity .3s; pointer-events: none; z-index: 99;
+  }
+  .toast.show { opacity: .95; }
+  .banner {
+    background: #fffbeb; border: 1px solid #fde68a; color: #92400e;
+    border-radius: 12px; padding: 10px 14px; font-size: 12px; line-height: 1.7; margin-bottom: 14px;
+  }
+</style>
+</head>
+<body>
+  <h1>智能定时器 · 远程控制台</h1>
+  <div class="sub" id="deviceLine">指令下发后，手机会在下一次轮询时执行（开启云端控制后每 5 分钟一次）。所有指令都带口令校验。</div>
+
+  <div class="banner">
+    能力说明：<b>开关、删除、改时间、改重复、全部启用/停用</b> 均已支持，直接在下方点按钮即可。
+    <b>「远程新增定时」手机端暂不支持</b>（当前 App 未实现该指令），请在手机上手动新增；如需远程新增，需要升级 App。
+  </div>
+
+  <div class="card" id="deviceCard">
+    <h2>被控设备码</h2>
+    <input id="device" placeholder="例如 st-fpfvrb">
+    <div class="note">被控手机「远程控制台」区块里能看到；填一次会记在本浏览器。</div>
+  </div>
+
+  <div class="card">
+    <h2>控制口令</h2>
+    <input id="password" type="password" placeholder="输入本机设置的口令">
+    <div class="note">口令在手机端「智能定时器 → 远程控制」里设置，<b>区分大小写</b>，只保存在本浏览器。输错会被手机拒绝，结果会显示在下方「指令日志」里。</div>
+  </div>
+
+  <div class="card">
+    <h2>快捷指令</h2>
+    <div class="chips">
+      <span class="chip" data-cmd="定时器 状态">查看状态</span>
+      <span class="chip" data-cmd="定时器 全部启用">全部启用</span>
+      <span class="chip warn" data-cmd="定时器 全部停用">全部停用</span>
+      <span class="chip" data-cmd="定时器 帮助">指令帮助</span>
+    </div>
+    <input id="cmd" placeholder="自定义指令，如：定时器 时间 打卡 08:30">
+    <button id="send">发送指令</button>
+    <div class="note" id="pollHint"></div>
+  </div>
+
+  <div class="card">
+    <h2>手机上的定时（点按钮直接操作）</h2>
+    <div id="timers"><div class="empty">还没有收到手机上报，等手机完成一次轮询。</div></div>
+  </div>
+
+  <div class="card">
+    <h2>最近指令与结果</h2>
+    <div id="logs"><div class="empty">暂无记录。</div></div>
+  </div>
+
+  <div class="toast" id="toast"></div>
+
+<script>
+  const ENDPOINT = 'https://jhhbvgtpwkawklucyyiv.supabase.co'
+  const KEY = 'sb_publishable_MIMO5C44FF_YdXGCeSd_VQ_FRr7cKXN'
+  const HEADERS = { 'apikey': KEY, 'Authorization': 'Bearer ' + KEY, 'Content-Type': 'application/json' }
+
+  async function api(path, options) {
+    const res = await fetch(ENDPOINT + '/rest/v1/' + path, Object.assign({ headers: HEADERS }, options || {}))
+    if (!res.ok) throw new Error((await res.text()) || ('HTTP ' + res.status))
+    const txt = await res.text()
+    return txt ? JSON.parse(txt) : null
+  }
+
+  const $ = id => document.getElementById(id)
+  const pwKey = 'st_console_password'
+  let currentTimers = []
+
+  // 支持 App 内嵌：window.__ST_PARAMS__ = { device, pw, embed }
+  // 也支持网页 URL 参数：?device=<设备码>&pw=<口令>&embed=1
+  // 都没有时退回 device=main，保持旧行为不变
+  const injected = window.__ST_PARAMS__ || {}
+  const params = new URLSearchParams(location.search)
+  let DEVICE = String(
+    injected.device || params.get('device') || localStorage.getItem('st_device') || 'main'
+  ).trim() || 'main'
+  const PW_FROM_URL = String(injected.pw || params.get('pw') || '').trim()
+  const EMBED = injected.embed === true || params.get('embed') === '1'
+
+  function renderDeviceLine() {
+    $('deviceLine').innerHTML = DEVICE === 'main'
+      ? '指令下发后，手机会在下一次轮询时执行（开启云端控制后每 5 分钟一次）。所有指令都带口令校验。'
+      : '当前控制设备：<b>' + esc(DEVICE) + '</b> · 指令下发后手机在下次轮询执行（每 5 分钟一次）'
+  }
+  renderDeviceLine()
+
+  const deviceInput = $('device')
+  deviceInput.value = DEVICE
+  if (injected.device) {
+    const c = $('deviceCard')
+    if (c) c.style.display = 'none'
+  }
+  deviceInput.addEventListener('change', e => {
+    const v = e.target.value.trim().toLowerCase()
+    if (!v) return
+    DEVICE = v
+    deviceInput.value = v
+    localStorage.setItem('st_device', v)
+    renderDeviceLine()
+    loadTimers()
+    loadLogs()
+  })
+
+  if (EMBED) {
+    document.body.style.paddingTop = '12px'
+  }
+
+  $('password').value = PW_FROM_URL || localStorage.getItem(pwKey) || ''
+  if (PW_FROM_URL) {
+    $('password').closest('.card').querySelector('.note').textContent =
+      '口令已由 App 自动填入（取自被控手机「远程控制」里的设置）。'
+  }
+  $('password').addEventListener('change', e => {
+    localStorage.setItem(pwKey, e.target.value.trim())
+  })
+
+  let toastTimer
+  function toast(msg) {
+    const t = $('toast')
+    t.textContent = msg
+    t.classList.add('show')
+    clearTimeout(toastTimer)
+    toastTimer = setTimeout(() => t.classList.remove('show'), 2500)
+  }
+
+  function fmtTime(iso) {
+    if (!iso) return ''
+    const d = new Date(iso)
+    return d.toLocaleString('zh-CN', { month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' })
+  }
+
+  function esc(s) {
+    return String(s == null ? '' : s).replace(/[&<>"']/g, c =>
+      ({ '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;' }[c]))
+  }
+
+  async function sendCommand(text) {
+    const pw = $('password').value.trim()
+    if (!pw) { toast('请先填写控制口令'); return }
+    try {
+      await api('st_commands', {
+        method: 'POST',
+        body: JSON.stringify({ device: DEVICE, cmd_text: text, passwd: pw, source: EMBED ? 'app' : 'web' }),
+      })
+      toast('指令已下发；手机下次轮询后，下方「指令日志」会显示执行结果')
+      $('cmd').value = ''
+      loadLogs()
+    } catch (e) {
+      toast('下发失败：' + (e.message || e))
+    }
+  }
+
+  $('send').addEventListener('click', () => {
+    const text = $('cmd').value.trim()
+    if (!text) { toast('请输入指令'); return }
+    sendCommand(text)
+  })
+  $('cmd').addEventListener('keydown', e => { if (e.key === 'Enter') $('send').click() })
+  document.querySelectorAll('.chip').forEach(c => {
+    c.addEventListener('click', () => sendCommand(c.dataset.cmd))
+  })
+
+  async function loadTimers() {
+    try {
+      const rows = await api('st_state?select=*&device=eq.' + encodeURIComponent(DEVICE) + '&limit=1')
+      const data = rows && rows[0]
+      const box = $('timers')
+      const payload = data && data.payload
+      currentTimers = (payload && Array.isArray(payload.timers)) ? payload.timers : []
+      if (currentTimers.length === 0) {
+        box.innerHTML = '<div class="empty">暂无定时，或手机还没上报过状态。</div>'
+      } else {
+        box.innerHTML = currentTimers.map((t, i) => {
+          const badge = t.enabled
+            ? '<span class="badge on">启用中</span>'
+            : '<span class="badge off">已停用</span>'
+          const toggle = t.enabled
+            ? `<button class="ghost" data-act="stop" data-i="${i}">停用</button>`
+            : `<button class="ok" data-act="start" data-i="${i}">启用</button>`
+          return `<div class="timer">
+            <div class="name">${esc(t.label)} ${badge}</div>
+            <div class="meta">${esc(t.repeat)} ${esc(t.time)}${t.next ? ' · 下次 ' + esc(t.next) : ''} · ${esc(t.target)}${t.punch ? ' · 自动打卡' : ''}</div>
+            <div class="ops">
+              ${toggle}
+              <button class="ghost" data-act="time" data-i="${i}">改时间</button>
+              <button class="ghost" data-act="repeat" data-i="${i}">改重复</button>
+              <button class="danger" data-act="delete" data-i="${i}">删除</button>
+            </div>
+          </div>`
+        }).join('')
+        box.querySelectorAll('[data-act]').forEach(b => {
+          b.addEventListener('click', () => {
+            const t = currentTimers[Number(b.dataset.i)]
+            if (!t) return
+            const name = t.label
+            switch (b.dataset.act) {
+              case 'start':  sendCommand(`定时器 启用 ${name}`); break
+              case 'stop':   sendCommand(`定时器 停用 ${name}`); break
+              case 'time': {
+                const v = prompt(`给「${name}」设置新时间`, t.time || '08:30')
+                if (v && v.trim()) sendCommand(`定时器 时间 ${name} ${v.trim()}`)
+                break
+              }
+              case 'repeat': {
+                const v = prompt(`给「${name}」设置重复规则\n可用：每天 / 工作日 / 周末 / 仅一次 / 周一三五`, '工作日')
+                if (v && v.trim()) sendCommand(`定时器 重复 ${name} ${v.trim()}`)
+                break
+              }
+              case 'delete': {
+                if (confirm(`确定删除「${name}」？此操作不可撤销。`)) sendCommand(`定时器 删除 ${name}`)
+                break
+              }
+            }
+          })
+        })
+      }
+      $('pollHint').textContent = payload && payload.reported_at
+        ? '手机上次上报：' + fmtTime(new Date(payload.reported_at).toISOString())
+        : ''
+    } catch (e) { /* 静默：下次刷新再试 */ }
+  }
+
+  async function loadLogs() {
+    try {
+      const data = await api('st_commands?select=id,cmd_text,status,result,source,created_at,executed_at&device=eq.' +
+        encodeURIComponent(DEVICE) + '&order=id.desc&limit=15')
+      const box = $('logs')
+      if (!data || data.length === 0) {
+        box.innerHTML = '<div class="empty">暂无记录。</div>'
+        return
+      }
+      box.innerHTML = data.map(r => {
+        const state = r.status === 'pending' ? '等待执行'
+          : r.status === 'done' ? '<span class="ok">已完成</span>'
+          : `<span class="fail">失败</span>`
+        const result = r.result ? String(r.result) : ''
+        const rejected = /口令|拒绝|未设置/.test(result)
+        return `<div class="log">
+          <span class="cmd">${esc(r.cmd_text)}</span> · ${esc(r.source)} · ${fmtTime(r.created_at)} · ${state}
+          ${result ? `<div class="${rejected ? 'fail' : ''}">${esc(result)}</div>` : ''}
+        </div>`
+      }).join('')
+    } catch (e) { /* 静默 */ }
+  }
+
+  loadTimers()
+  loadLogs()
+  setInterval(loadTimers, 15000)
+  setInterval(loadLogs, 15000)
+</script>
+</body>
+</html>

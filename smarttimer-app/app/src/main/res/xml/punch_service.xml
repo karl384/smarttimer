@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  自动打卡用的无障碍服务配置。
+  刻意不写 android:packageNames：钉钉不同版本/专属版包名可能不同，
+  实际监听范围由 PunchService.restrictTo() 在运行时收窄到当前定时指定的包名。
+-->
+<accessibility-service xmlns:android="http://schemas.android.com/apk/res/android"
+    android:accessibilityEventTypes="typeWindowStateChanged|typeWindowContentChanged"
+    android:accessibilityFeedbackType="feedbackGeneric"
+    android:accessibilityFlags="flagDefault|flagReportViewIds|flagRetrieveInteractiveWindows"
+    android:canPerformGestures="true"
+    android:canRetrieveWindowContent="true"
+    android:canTakeScreenshot="true"
+    android:description="@string/punch_service_desc"
+    android:notificationTimeout="120"
+    android:summary="@string/punch_service_summary" />

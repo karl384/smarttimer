@@ -1,0 +1,547 @@
+# 智能定时器 v1.8.9 —— APK 构建说明（v1.8.9：每条定时独立开关）
+
+## 已产出的 APK
+
+`D:/2026-11-14-10-50-55/智能定时器_v1.8.9.apk`（约 1.6 MB）
+
+> v1.8.4 ~ v1.8.8 的 APK 仍在同一目录，可作对比。v1.8.9 新增每条定时的启用/停用开关。
+
+| 项 | 值 |
+|---|---|
+| 包名 | `com.smarttimer.exact` |
+| versionName / Code | 1.8.9 / 189 |
+| minSdk / targetSdk | 24（Android 7.0）/ 34（Android 14） |
+| 签名 | 自建密钥库 `smarttimer-app/keystore/smarttimer.jks`，V2 签名，已通过 `apksigner verify` |
+| 启动入口 | `com.smarttimer.exact.MainActivity` |
+
+## App 内有什么
+
+- 主页：时钟 + 权限就绪度（x/5）+ 定时列表 + 新建定时（名称 + 时间选择 + 是否自动开钉钉）
+- `5 秒后测试` 按钮：验证整条链路（亮屏 → 全屏 → 拉钉钉）
+- 权限设置页：7 项自检一键跳转
+- 到点链路：`setAlarmClock` → 全屏通知 → `AlarmRingActivity` → `startActivity` 钉钉
+
+## 安装
+
+手机连电脑后执行：
+
+```bash
+adb install -r D:/2026-11-14-10-50-55/智能定时器_v1.8.5.apk
+```
+
+或者直接把 APK 传到手机（微信文件传输/网盘）点开安装。安装后先打开 App 点「权限设置」把 7 项开满，再用「5 秒后测试」验证。
+
+> 注意：签名密钥是本地新建的，与任何已有安装不同包签名。若之前装过同包名的旧版，需先卸载再装。
+
+## 如何重新构建
+
+工具链（已就位，无需再下载）：
+
+- JDK 17：`D:/android-toolchain/jdk-17.0.21+9`
+- Gradle 8.7：`D:/android-toolchain/gradle-8.7`
+- Android SDK：`D:/android-toolchain/sdk`（platform-34 + build-tools 34.0.0）
+
+```bash
+export JAVA_HOME="D:\\android-toolchain\\jdk-17.0.21+9"
+cd D:/2026-11-14-10-50-55/smarttimer-app
+D:/android-toolchain/gradle-8.7/bin/gradle assembleRelease
+# 产物：app/build/outputs/apk/release/app-release.apk
+```
+
+工程源码：`D:/2026-11-14-10-50-55/smarttimer-app/`（`app/src/main/java/com/smarttimer/exact/` 里即 exacttimer 模块全部代码 + MainActivity）。
+
+签名口令：store/key 均为 `smarttimer184`，alias `smarttimer`。正式发布前建议换成你自己的密钥库。
+
+## v1.8.5 修复了什么（拉起钉钉失败）
+
+三个真实原因，均已在代码里处理：
+
+1. **自己撤得太早**：旧版 `startActivity` 成功后立刻 `finishAndRemoveTask()`，比钉钉上前的动画更早，
+   系统回落到桌面/锁屏，看起来就是「没拉起」。现在由 `onPause` / `hasWindowFocus()` 判定确实离开前台后，
+   再延时 600ms 退出。
+2. **锁屏挡住**：钉钉没有 `showWhenLocked`，锁着屏拉起只会停在锁屏后面。现在锁屏时暂停倒计时，
+   `requestDismissKeyguard` + 解锁监听，解锁瞬间再拉起。
+3. **realme 私有开关**：`后台弹出界面` 关闭时 `startActivity` 不抛异常也不生效。现在拉起后 900ms 自检焦点，
+   没变化就用显式组件重试一次，仍失败则明确提示去开哪个开关。
+
+排查入口：主页「测试拉起钉钉」会弹出每一步的真实结果（用了哪个策略、目标组件、异常信息）。
+主界面能拉起、到点拉不起 → 时序问题；两处都拉不起 → 系统权限问题。
+
+## 真机验证结论（真我 GT Neo5 / realme UI 5.0，2026-11-14）
+
+「到点拉不起钉钉」在这台手机上有两层原因，都已定位并验证：
+
+1. **代码层（已修）**：旧版拉起钉钉后立刻 `finishAndRemoveTask()`，自己撤得比钉钉上前更快，
+   系统回落到原界面。v1.8.5 改为确认离开前台后延时退出，并加了重试。
+2. **系统层（关键！）**：realme UI 把全屏通知**静默降级**为普通通知（即使「发送全屏通知」开关是开的），
+   到点不会自动弹界面。真正的钥匙是隐藏较深的
+   **「设置 → 应用 → 应用管理 → 智能定时器 → 权限管理 → 特殊应用权限 → 后台弹出界面」**。
+   打开它之后，到点会直接把提醒页顶出来，随即拉起钉钉。
+
+修复后的真机日志（完整链路，息屏触发）：
+
+```
+14:28:12 alarm fired: id=..., label=定时提醒          ← 闹钟准点触发
+14:28:12 background ring start: true                 ← 后台拉起到点页面
+14:28:15 DingTalk launch ok via launcher-intent      ← 3 秒倒计时结束自动拉钉钉
+topResumedActivity = com.alibaba.android.rimet/.biz.LaunchHomeActivity   ← 钉钉在最前
+```
+
+## adb 排查入口（无需等待真实时间点）
+
+```bash
+# 直接触发到点页面（验证 拉起钉钉 这一段）
+adb shell am start -n com.smarttimer.exact/.MainActivity --ez dev_ring true
+
+# 3 秒后走完整真实链路（setAlarmClock → 通知 → 到点页面 → 钉钉）
+adb shell am start -S -n com.smarttimer.exact/.MainActivity --ez dev_alarm true
+```
+
+注意：手机设置了锁屏密码时，到点页面会在解锁后才拉钉钉（系统限制，App 已自动等待解锁）。
+
+## v1.8.6 新增：重复定时（每天 / 工作日 / 周末 / 自定义星期）
+
+- 数据层：新增 `RepeatRule.kt`（模式 + 每天时刻 + 星期位掩码 bit0=周日…bit6=周六），
+  `TimerSpec` 挂上 `repeat` 字段，旧数据自动落到「仅一次」，升级不丢已有定时。
+- 到点重排：`AlarmReceiver` 触发后对重复任务算出下一次并重新 `setAlarmClock`；
+  一次性任务照旧删除。手机重启后 `BootReceiver` 对重复任务跳过错过的那次、
+  重排下一次（不会因为重启一次就永久消失）。
+- 界面：新建定时一屏完成——名称 / 重复（仅一次、每天、工作日、周末、点星期即自定义多选）/
+  时间 / 预览「下次触发：… 日期 星期 时间」；列表显示重复规则与下次时间；删除有二次确认。
+
+### 顺手修掉的一个老 bug（重要）
+
+旧版闹钟 `PendingIntent` 里没写任务信息，`AlarmReceiver` 一直拿的是兜底任务
+（日志里 label 恒为「定时提醒」就是症状）。v1.8.6 把完整任务写进闹钟 Intent，
+`AlarmReceiver` 按 Intent → Store → 兜底 三级取值。真机已验证：
+
+```
+14:51:00 alarm fired: id=47978, label=每天测试      ← 任务信息正确
+14:51:00 rescheduled: id=47978 at=明天14:51  Exact  ← 自动排下一次
+14:51:02 DingTalk launch ok                        ← 钉钉照常前置
+dumpsys alarm 里挂着明天同时刻的下一条闹钟
+```
+
+### adb 自测入口（新增）
+
+```bash
+adb shell am start -n com.smarttimer.exact/.MainActivity --ez dev_daily true
+# 建「每天」定时，时间 = 1 分钟后，验证到点重排
+```
+
+## v1.8.7 新增：触发精度（随机偏移）+ 拉起任意应用
+
+### 触发精度
+
+新建定时的「触发精度」可选：**准时 / 提前 1~2 分钟 / 延后 1~2 分钟**。
+
+- 提前/延后在 60~120 秒区间内**随机取整秒**，每次排期重新掷一次，
+  重复定时每天不在同一秒（更像真人操作，也不易被识别为脚本）。
+- 数据层新增 `JitterRule`；`TimerSpec` 区分「基准时刻 baseAtMillis」
+  （界面上显示的设定时间）与「实际触发时刻 triggerAtMillis」（交给 AlarmManager）。
+- 到点页会显示「设定 09:00:00 · 提前 1 分 23 秒」，不会让人疑惑为什么不是整点。
+- 重排 / 重启恢复时：提前触发导致时刻落在过去 → 自动退回准时或顺延下一次。
+- 已知边界：定时设得离现在太近（不足提前量）时，保存会提示把时间往后调。
+
+### 拉起任意应用
+
+- 新增 `AppLauncher`：通用「把任意应用拉到最前」，钉钉逻辑全部泛化
+  （launcher-intent → 包内所有 LAUNCHER 活动 → MAIN/LAUNCHER → 钉钉经验组件兜底）。
+  `DingTalkLauncher` 保留为薄封装，权限自检页等旧调用不受影响。
+- 新建定时「到点打开」一栏：勾选「自动打开」+ 当前应用 + 「更换」，
+  点击列出本机所有带桌面图标的应用（需 QUERY_ALL_PACKAGES，已加进 Manifest）。
+- 列表、通知、到点页文案全部跟随所选应用显示（如「正在唤醒微信…」）。
+- 主界面「测试拉起应用」：先选应用再拉起，弹窗逐步显示真实结果。
+
+### 真机验证（真我 GT Neo5，2026-11-14）
+
+```
+15:07:40 创建：每天 15:08 · 延后 1~2 分 · 目标=设置(com.android.settings)
+dumpsys alarm: origWhen = 15:09:51        ← base 15:08:00 + 随机延后 111 秒
+15:09:51 alarm fired: id=..., label=每天测试
+15:09:51 rescheduled: base=明天15:08 at=明天15:09:10 shift=70s   ← 下一次重新随机
+15:09:53 app launch ok via launcher-intent -> com.android.settings/.Settings
+```
+
+### adb 自测入口（v1.8.7 扩展）
+
+```bash
+# 每天 + 延后 1~2 分钟 + 拉起「设置」
+adb shell am start -n com.smarttimer.exact/.MainActivity --ez dev_daily true \
+  --ei dev_jitter 2 --es dev_pkg com.android.settings
+# dev_jitter: 1=提前 1~2 分，2=延后 1~2 分，缺省=准时
+```
+
+## v1.8.8 自动打卡 —— 状态：开发暂停（2026-11-14 17:13）
+
+### 已完成并验证
+- 界面：新建定时多出「到点自动打卡」区（开关 + 无障碍状态提示 + 进入方式/关键词设置），仅钉钉目标生效；列表显示「· 自动打卡」。
+- 服务：`PunchService`（无障碍）+ `PunchRunner` 状态机 + `PunchRule` 配置；结果走通知（`smart_timer_punch` 通道）。
+- 已跑通的链路（真机日志）：arm → 拉起钉钉 → 点击 → 结果通知；「测试自动打卡」为试运行（找到按钮即报告、不点击，防止测试时真打上卡）。
+
+### 卡住的地方（恢复开发从这里继续）
+- 钉钉首页/工作台是无障碍视角的「黑盒」：整棵树只暴露 ~29 个节点（还常是抽屉/个人页内容），「工作台」「考勤打卡」宫格拿不到，
+  文本驱动的导航不稳定。已确认过的可行路径：17:01 那次从冷启动首页点到了「打卡」入口并打开了考勤页（ariver 容器）。
+- 改进方向（按优先级）：
+  1. 拿 corpId / 打卡小程序 agentId，用 `dingtalk://` 深链直达考勤页（最稳，绕过导航）；
+  2. 图像模板匹配点击（MediaProjection 截屏 + 找「打卡」按钮图案）；
+  3. 保持现在文本方案，但把扫描窗口加大并在失败时重启钉钉再试。
+- ⚠️ 重要风险：该公司的钉钉考勤带防作弊监测（手机上「安全违规记录」里有「非考勤常用手机打卡」判违规的先例），
+  自动点击打卡可能被判违规。恢复开发前先想清楚这点；默认只做「提醒 + 拉到考勤页」是最安全的形态。
+- 测试副作用备忘：`adb shell am start -S`（强停）会把无障碍服务标成 crashed 并停止重绑；重装 APK 会重置无障碍授权；
+  ColorOS 还会撤销 adb 直接写入的授权，必须走设置界面开。测试请用 `am start -n ... --activity-clear-task --ez dev_punch true`。
+
+## v1.8.9 新增：每条定时独立启用 / 停用开关（2026-11-19）
+
+### 功能行为
+
+- 定时列表每行右侧新增 Switch 开关，「删除」按钮左边。
+- **停用**：立刻取消该 id 的闹钟（含 showIntent），配置原样保留在 Store；
+  列表标题/副标题变灰，副标题以「已停用 · 」开头且不再显示「下次」。
+- **启用**：以当前时间为锚按重复规则重算下一次（重复任务重新掷随机偏移；
+  一次性任务若已过期则提示「时间已过，无法启用，请删除后重新新建」并回弹开关），
+  upsert 后重新走 `ExactAlarmScheduler.schedule`（精确 / 降级不精确 / 失败三种结果都有提示）。
+- 列表汇总变为「共 N 条 · 停用 M 条」（有停用时）；列表仍按 triggerAtMillis 排序，停用任务沉底与否取决于其旧时刻。
+- 停用状态随 spec 持久化（JSON `enabled` 字段，默认 true 旧数据兼容），
+  重启、覆盖安装（`MY_PACKAGE_REPLACED`）后 BootReceiver 跳过停用任务，保持停用。
+
+### 代码改动点
+
+| 文件 | 改动 |
+|---|---|
+| `TimerSpec.kt` | 新增 `enabled: Boolean = true`；JSON key `enabled`（fromJson 默认 true）；Intent extra `EXTRA_ENABLED`（默认 true），writeTo/from 全链路携带 |
+| `MainActivity.kt` | `timerRow` 加 Switch + 停用置灰；新增 `toggleTimer(spec, enable)`；`timerSubtitle` 停用前缀；summary 统计停用条数 |
+| `AlarmReceiver.kt` | 兜底：`!spec.enabled` 时记日志直接 return（防取消竞态导致停用任务响铃） |
+| `BootReceiver.kt` | 重启重挂时跳过停用任务 |
+| `TimerVersion.kt` | 1.8.9 / 189，releaseNote 已更新 |
+| `exacttimer/` 镜像 | 以上 5 个文件已同步 cp |
+
+### 验证待办（下次真机部署时）
+
+- [ ] 开关关闭 → `dumpsys alarm` 中该 id 消失；到点不响。
+- [ ] 开关打开 → 重复任务挂上下一次（含新随机偏移），一次性过期任务正确提示。
+- [ ] 停用一条后重启手机 → 开关仍是关、闹钟未重挂。
+- [ ] 老版本升级安装 → 原有定时全部保持启用。
+
+## v1.8.10 新增：点击编辑定时 + 5 分钟随机窗口 + 一次性任务顺延（2026-11-19）
+
+### 功能行为
+
+- **点击编辑**：点定时条目本体（开关/删除除外）打开编辑对话框，与新建共用
+  `timerDialog(existing)`：名称/重复/时间/触发精度/目标应用/自动打卡全部预填。
+  保存沿用原 id 原地更新，先 `ExactAlarmScheduler.cancel` 旧闹钟再按新配置重排；
+  编辑停用中的任务保存后保持停用（提示「保持停用，打开开关后生效」）。
+- **5 分钟随机**：`JitterRule.early()/late()` 从 60~120s 改为 0~300s（5 分钟内随机取一秒）；
+  新建对话框文案与预览区间同步更新。已有定时存的是旧区间值，需编辑重存才换新区间。
+- **一次性任务顺延**：停用期间过了触发点再启用，`toggleTimer` 里 `withNextOccurrence`
+  返回 null 时调 `postponeOnce`（baseAt 顺延一天 + 重掷偏移），不再要求删除重建。
+
+### 代码改动点
+
+| 文件 | 改动 |
+|---|---|
+| `MainActivity.kt` | `newTimerDialog` 重构为 `timerDialog(existing: TimerSpec?)`；timerRow 卡片点击进编辑；`toggleTimer` 加 `postponeOnce` 顺延；jitter 文案/预览区间更新 |
+| `JitterRule.kt` | early()/late() → 0~300s；默认值 0/300 |
+| `TimerVersion.kt` | 1.8.10 / 190，releaseNote 已更新 |
+| `exacttimer/` 镜像 | TimerSpec/JitterRule/MainActivity/TimerVersion/AlarmReceiver/BootReceiver 已同步 |
+
+### 验证待办
+
+- [ ] 点条目弹出编辑框且字段预填正确；改时间保存后 dumpsys alarm 反映新时刻。
+- [ ] 编辑停用中的任务 → 保存后开关仍是关。
+- [ ] 提前 5 分钟内：设 18:30 触发，实际落在 18:25:00–18:30:00 之间随机。
+- [ ] 一次性定时设 1 分钟后 → 停用 → 过点 → 启用 → 顺延到明天同一时刻。
+
+## v1.9.0 新增：远程控制（短信指令 + 云端指令 + 网页控制台）（2026-11-21）
+
+### 两条控制通道
+
+**短信通道**：任意手机给本机发短信，`SmsCommandReceiver` 收到后解析执行并短信回执。
+- 权限：RECEIVE_SMS / SEND_SMS（运行时授权，主界面「远程控制」里开启时申请）。
+- 安全：白名单号码（RemoteSettings 按"纯数字 + 容忍 +86/尾号"比对）免口令；
+  其它号码必须「定时器 口令 …」；口令未设置则全部拒绝。
+
+**云端通道**：WorkBuddy 云数据库指令队列。
+- 应用：wbapp_HCa7McjOnJEXd3C6C6OCEJ（endpoint https://smart-timer-remote.app.workbuddy.host，
+  publishableKey 已内置 CloudConfig.kt；publishableKey 只标识应用不承担鉴权）。
+- 表：`st_commands`（id/device/cmd_text/passwd/status/result/created_at/executed_at，
+  status: pending→done|failed）、`st_state`（device 主键，payload JSONB 定时列表快照）。
+- 访问：PostgREST 风格 `{ENDPOINT}/.cloud/database/rest/<表>`，请求头
+  `x-wb-webapp-access-key: <publishableKey>`（从 SDK index.global.js 里确认的头名）。
+  手机端用 HttpURLConnection 直连（无 JS SDK 可用），已用 curl 全链路验证
+  select/insert/PATCH/upsert。匿名可读写（RLS 未开 + GRANT anon），真正的门是手机端口令校验。
+- 轮询：`CloudCommandPoller` 用 setExactAndAllowWhileIdle 每 5 分钟一拍
+  （Doze 下系统拉长约 9 分钟），`CloudPollReceiver` goAsync 子线程执行：
+  取 pending → 逐条验口令 → 执行 → 回写结果 → upsert 最新定时列表到 st_state。
+  开机 / 开关切换时 reschedule。
+
+**网页控制台**：https://smart-timer-remote.app.workbuddy.host/?sharecode=UWZHIY2DCS
+- 源码 `smarttimer-console/console.html`（CDN SDK Form B），口令存浏览器 localStorage。
+- 功能：下发指令（含快捷按钮）、一键启用/停用某条定时、查看手机上报的定时列表、
+  最近 15 条指令执行结果，15 秒自动刷新。
+- 注意：直接访问 /console.html 会 403「链接不完整」，必须带 sharecode 进入。
+
+### 指令语法（短信/云端同一套，`RemoteCommandParser` + `RemoteCommandExecutor`）
+
+```
+定时器 状态 | 帮助 | 全部启用 | 全部停用
+定时器 启用|停用|删除 <名称>          （名称子串模糊匹配，多命中会回执候选列表）
+定时器 时间 <名称> 08:30 / 8点半
+定时器 重复 <名称> 每天|工作日|周末|仅一次|周一三五
+非白名单：定时器 <口令> 启用 打卡（分隔符支持空格/#/逗号）
+```
+执行逻辑与界面一致：启用复用重算+顺延，编辑改规则先 cancel 旧闹钟再重排，
+停用/全部停用会回执完整结果。云端通道指令无论谁发都必须带口令。
+
+### 代码改动点
+
+| 文件 | 说明 |
+|---|---|
+| `CloudConfig.kt` | endpoint / publishableKey / device / 轮询间隔 |
+| `RemoteSettings.kt` | 短信开关、云端开关、白名单、口令、上次轮询时间 |
+| `RemoteCommandParser.kt` | 指令语法解析（时间/重复规则识别） |
+| `RemoteCommandExecutor.kt` | 指令执行 + 回执文本（与 UI 同一套数据操作） |
+| `SmsCommandReceiver.kt` | 短信入口 + 白名单/口令校验 + 回执（分段发送） |
+| `CloudApi.kt` | PostgREST 最小客户端（fetch pending / PATCH / upsert state） |
+| `CloudCommandPoller.kt` | 轮询执行 + 调度 + `CloudPollReceiver` |
+| `MainActivity.kt` | 「远程控制」状态卡 + 设置对话框（RC_SMS 权限申请） |
+| `BootReceiver.kt` | 重启后恢复云端轮询 |
+| Manifest | +INTERNET / RECEIVE_SMS / SEND_SMS，注册两个 receiver |
+| `exacttimer/` 镜像 | 全部 .kt + Manifest 已同步 |
+
+### 验证待办（真机）
+
+- [ ] App 内开启远程控制 → 设置口令 + 白名单 → 用另一手机发「定时器 状态」→ 收到回执。
+- [ ] 非白名单发「定时器 启用 打卡」→ 被拒；带口令后成功。
+- [ ] App 内打开云端控制 → 控制台页面下发「定时器 状态」→ ≤5 分钟内 results 变已完成，状态列表出现。
+- [ ] 手机锁屏/Doze 下发指令 → 最长约 9 分钟执行（setExactAndAllowWhileIdle 限制）。
+
+## v1.9.1 重做自动打卡：坐标点击 + 截图比对（自动点击默认关闭）（2026-11-21）
+
+### 为什么重做（真机实测结论）
+
+钉钉考勤打卡是 H5 小程序：无障碍整棵树只有 41 个节点，中间的打卡按钮在
+WebView + m0 渲染层里**完全没有节点**，只有原生底栏（打卡/统计/设置，viewId
+`h5_tabbaritem_txticon`）。v1.8.8 的文本点击根本点不到按钮 —— 这是结构性限制。
+但真机确认了两条稳定可用的通道：
+1. 钉钉首页顶部快捷入口「打卡」是原生节点（`im_ding_kit_item_txt`），可点；
+2. 无障碍截图（Android 11+，`canTakeScreenshot`，无需录屏授权）可用，
+   可以「截图定位 + 坐标点击 + 前后截图像素比对验证」。
+
+### 功能行为
+
+- **校准**：主界面「校准打卡位置」→ 开始校准 → 自动切到钉钉（约 2s 时若还停
+  在首页会自动点顶部「打卡」快捷入口）→ 4.5s 无障碍截图 → 自动跳回校准页
+  （FLAG_ACTIVITY_REORDER_TO_FRONT）→ 用户在截图上点一下按钮 → 保存相对坐标
+  （百分比，存 SharedPreferences + 截图缓存 filesDir/punch_calibration.png）。
+  真机已完整跑通：识别到考勤页、截图、跳回、保存 50%·61%。
+- **自动点击默认关闭**（用户明确要求）：`PunchRule.autoClick = false`；
+  旧数据升级后一律按「不点击」，到点只把钉钉拉到考勤页。
+  需要点击：编辑定时里勾选「自动点一下打卡按钮」+ 已校准。
+- **运行链路**（PunchRunner v2）：确认在考勤页（底栏 h5_tabbaritem ≥2）→
+  若不在「打卡」tab 先点 tab → 点校准坐标一次 → 2.2s 后再截图 →
+  与点击前比对按钮附近区域（±22% 宽 ±14% 高，步长 4px，通道差 >48），
+  差异 ≥2% 判「打卡已执行」，否则报「点击可能没生效（可能偏了/需定位人脸）」。
+  只点一次，绝不连点；总时限 90s。
+- **兜底**：无校准 → 降级为只打开考勤页并通知；导航兜底顺序 = 首页快捷入口
+  「打卡」→ 工作台 → 考勤打卡。
+
+### 代码改动点
+
+| 文件 | 说明 |
+|---|---|
+| `PunchCalibration.kt` 新 | 相对坐标存储 + 校准截图缓存 |
+| `PunchCalibrateActivity.kt` 新 | 校准页（自动切钉钉/截图/跳回/点选/保存） |
+| `PunchService.kt` | +`capture()`（API 30+ takeScreenshot，wrapHardwareBuffer→ARGB 拷贝） |
+| `punch_service.xml` | +`android:canTakeScreenshot="true"` |
+| `PunchRunner.kt` | 重写：WAIT→考勤页判定→tab 归位→坐标点击→截图比对；+isOnAttendancePage/openAttendanceEntry 供校准页复用 |
+| `PunchRule.kt` | +autoClick（默认 false，JSON key `click`）；OPEN_ONLY/ON 常量 |
+| `TimerSpec.kt` | Intent extra `EXTRA_PUNCH_CLICK` 全链路携带 |
+| `MainActivity.kt` | 编辑框勾选「自动点一下打卡按钮」+「校准打卡按钮位置 ›」；主界面校准按钮（refresh 更新状态） |
+| Manifest | 注册 PunchCalibrateActivity（portrait，不导出） |
+| `exacttimer/` 镜像 | 全部 .kt + Manifest + punch_service.xml 已同步 |
+
+### 真机验证（真我 GT Neo5 / Android 16，2026-11-21）
+
+- [x] 编译安装 v1.9.1（versionCode 192）成功
+- [x] adb 恢复无障碍授权后服务连接正常（punch service connected）
+- [x] 校准全链路：切钉钉 → 快捷入口进考勤页 → 截图 → 跳回 → 保存 50%·61%
+- [x] 测试自动打卡（dryRun）：识别考勤页 + 报告校准位置，不点击
+- [ ] 真实点击验证：勾选自动点击后等一次到点（上班已打过，下一班 13:17/19:02）
+- [ ] ColorOS 是否会撤销 adb 写入的无障碍授权（旧经验：会；请到设置里手动开一次）
+
+## v1.9.2 自动点击推广到任意应用 / 网页（2026-11-21）
+
+### 功能行为
+
+- 「到点自动点击」不再限于钉钉：任何应用、浏览器网页都可以
+  「指定时间 → 拉起应用 → 等页面渲染 → 按校准位置点一下 → 截图比对结果」。
+- 校准**按应用分套保存**（`cal_<pkg>_*`），每个应用各自的按钮位置与截图缓存互不干扰；
+  v1.9.1 的钉钉单槽位数据读取时自动迁移。
+- 校准入口两处：主界面「校准点击位置（选应用 → 截图 → 点按钮）」先选应用；
+  编辑定时里「校准点击位置 ›」直接用当前目标应用。
+- 钉钉保留考勤页特判（底栏 h5_tabbaritem 判定 + 首页「打卡」快捷入口导航）；
+  其它应用：前台出现 → 等 settleMs（≥2s）→ 点坐标 → 前后截图像素比对（≥2% 判成功）。
+- 自动点击仍默认关闭；未校准的应用自动降级为「只打开应用」。
+
+### 代码改动点
+
+| 文件 | 说明 |
+|---|---|
+| `PunchCalibration.kt` | 按包名分键存储 + 旧数据迁移；PunchCalibration 增加 pkg 字段 |
+| `PunchCalibrateActivity.kt` | 接受 EXTRA_PKG/EXTRA_LABEL，任意应用可校准 |
+| `PunchRunner.kt` | Plan+dingFlow；arm 去掉钉钉限制；新增 onGenericForeground 通用流程 |
+| `MainActivity.kt` | 编辑框/列表/主界面文案与逻辑泛化；换应用不再强制关掉自动点击 |
+| `AlarmRingActivity.kt` | 到点页提示按 autoClick 区分 |
+| `exacttimer/` 镜像 | 已同步 |
+
+### 真机验证（2026-11-21）
+
+- [x] 安装 v1.9.2（versionCode 193）
+- [x] 旧校准迁移：钉钉 calib=50%·61% 正常读出
+- [x] 钉钉 dryRun：首页快捷入口 → 考勤页 → 试运行成功
+- [ ] 通用应用真实点击（逻辑与钉钉共用 tap/比对核心，风险低）
+
+### 已知边界
+
+- 一个应用只存一套按钮位置（同一应用要在两个不同页面点不同按钮，暂时需要分成两条定时分开校准/使用时切换）。
+- 浏览器网页：要求该页面是浏览器最后停留页（到点拉起浏览器会恢复它）；
+  若需要「到点打开指定网址再点」，后续可给定时的目标应用加可选 URL 字段。
+
+## v1.9.3 云端通道迁 Supabase 永久免费层（2026-12-06）
+
+### 背景
+用户要求找长期免费云服务替代 WorkBuddy 云。调研结论：Supabase 永久免费层
+（500MB Postgres / 2 项目 / 50k MAU），同为 PostgREST 数据面迁移成本最低；
+"7 天闲置暂停"坑对本项目无效（App 每 5 分钟轮询保持活跃）。用户在自己的
+Edge 浏览器打开 Supabase 控制台，助手接管页面全程操作。
+
+### Supabase 项目信息
+- 项目 URL：`https://jhhbvgtpwkawklucyyiv.supabase.co`（区域未确认，默认）
+- publishable key：`sb_publishable_MIMO5C44FF_YdXGCeSd_VQ_FRr7cKXN`（可公开，走 anon 角色）
+- 建表脚本：`smarttimer-app/supabase-setup.sql`（st_commands + st_state + GRANT + RLS，幂等）
+- REST：`{URL}/rest/v1/<表>`，鉴权头 `apikey: <key>` + `Authorization: Bearer <key>`
+  （新 key 不是 JWT，必须放 apikey 头；2027 初旧 anon/service_role 废弃）
+
+### 改动点
+| 文件 | 改动 |
+|---|---|
+| `CloudConfig.kt` | ENDPOINT/PUBLISHABLE_KEY 换 Supabase，DB_BASE 改 `/rest/v1` |
+| `CloudApi.kt` | 鉴权头 `x-wb-webapp-access-key` → `apikey` + `Authorization: Bearer` |
+| `MainActivity.kt` | 新增 adb 调试入口 `--ez dev_poll true`（立即轮询一次，不必等 5 分钟） |
+| `TimerVersion.kt` / build.gradle | 1.9.3 / 194 |
+| `smarttimer-console/console.html` | CDN 换 `@supabase/supabase-js@2` UMD，初始化 `supabase.createClient()`；原 WorkBuddy SDK 的 `from().insert()/select().eq().maybeSingle()/order().limit()` 语法与 supabase-js 完全兼容，业务代码未改 |
+| `exacttimer/` 镜像 | 已同步 |
+
+### 真机验证（2026-12-06，真我 GT Neo5）
+- [x] Supabase REST 直连：select/insert/patch/upsert 全通（curl 验证，国内可达且快）
+- [x] 安装 v1.9.3，云端控制开关保持开启，口令 kf7579669
+- [x] `am start --ez dev_poll true` 触发轮询 → st_commands id=3 从 pending 变 done，
+      result 返回真实 4 条定时列表（口令校验 + 指令执行 + 结果回写全通）
+- [x] st_state 状态快照成功上报（手机端 4 条定时正确写入）
+- [x] 云端测试数据已清理
+
+### 网页控制台部署（2026-12-08 完成，Cloudflare Pages）
+- 线上地址：`https://smarttimer-console.pages.dev`
+- 平台：Cloudflare Pages（静态资源免费、无限带宽，长期可用）；账号 kltscx8@gmail.com
+- account_id：`f1f4c6ba2525e14f87566a15ada298a9`；项目名 `smarttimer-console`
+- API 令牌：名称 `smarttimer-console`，权限 Workers Scripts / Pages 编辑，永久有效，
+  在 Cloudflare 控制台「我的个人资料 → API 令牌」可查看或吊销
+- 更新方式：`CF_TOKEN=<令牌> smarttimer-console/deploy.sh`（把 console.html 作为
+  index.html 重新发布）
+- 页面特性：零 CDN 依赖（原生 fetch 直连 Supabase REST），按钮式操作，
+  本地双击 console.html 与线上行为一致
+- 已验证：HTTP 200 + `text/html`，浏览器正常渲染，成功读取 st_state（手机上报时间可见）
+- 已弃用：Cloudflare Worker 版 `https://smarttimer-console.kltscx8.workers.dev`
+  部署成功但国内 DNS 污染不可达，故改走 Pages；Worker 脚本仍在 `worker.js` 备查
+- 已排除：Supabase 免费域名托管 HTML 不可行（Storage 与 Edge Function 的 GET 都
+  强制把 `text/html` 改写为 `text/plain`，官方限制，需付费自定义域名才例外）
+
+### 待办 / 已知问题
+- [x] 网页控制台已上线（见上，Cloudflare Pages）
+- [x] 远程「新增定时」App 端未实现，控制台已如实标注，需后续升级 App 才支持
+- [ ] Supabase 免费项目区域非新加坡（用户注册时默认区域），国内速度已实测可达，长期观察。
+
+---
+
+## v1.9.4 — 远程控制台内置进 App + 每台设备独立设备码（2026-12-08）
+
+### 需求
+把网页控制台搬进 App；另一台手机装同款 App，打开「远程控制台」输入凭证即可远程控制本机。
+
+### 设计
+- **设备码（deviceId）**：`RemoteSettings.deviceId()` 首次访问生成 `st-xxxxxx`
+  （字母表去掉 0/o/1/l），存 `remote_control` SharedPreferences。
+  `st_commands` / `st_state` 全部按设备码隔离 → 多台手机不会抢同一条指令。
+  可在「远程控制」设置里改，自动清洗为小写字母数字+连字符、最长 24 位。
+- **云端 API 参数化**：`CloudApi.fetchPendingCommands(context)` /
+  `upsertState(context, payload)` 内部读 `RemoteSettings.deviceId()`，
+  `CloudConfig.DEVICE` 常量不再参与请求。
+- **App 内置控制台**：新增 `RemoteConsoleActivity`
+  - 加载 `assets/console.html`（与网页版同一份文件）
+  - `loadDataWithBaseURL("https://smarttimer.local/", html, ...)` 给页面一个 https 来源，
+    fetch 走正常网页通道；Supabase CORS 对该 Origin 回显允许（preflight 返回 `*`）
+  - 设备码/口令通过 `window.__ST_PARAMS__` 注入；`embed=1` 时隐藏「被控设备码」卡片
+  - 必须设 `WebChromeClient`，否则页面里的 prompt()/confirm() 不弹
+- **入口**：首页「远程控制台」卡片 → 「控制本机」/「控制另一台手机」
+  - 后者弹窗输入设备码+口令，支持粘贴 `设备码:口令` 整串自动拆分
+- **网页版兼容**：`console.html` 支持 `?device=&pw=&embed=1`，并新增「被控设备码」输入框
+  （记 localStorage）；无参数时仍退回 `main`，旧链接行为不变
+
+### 验证（真机 realme，安卓）
+- [x] `adb install -r` 升级成功，启动后 `st_state` 出现新设备码 `st-fpfvrb`（上报 4 条定时）
+- [x] 插入 `device=st-fpfvrb` 的「定时器 状态」指令 → `dev_poll` → pending 变 done，
+      result 返回真实 4 条定时（设备隔离 + 口令校验 + 执行全通）
+- [x] `--ez dev_console true` 打开内置控制台：设备码、口令自动填入，
+      页面显示「手机上次上报 09:33」（WebView 内 fetch + CORS 成功）
+- [x] 首页「远程控制台」卡片与两个按钮正常渲染；App 内「被控设备码」卡片按预期隐藏
+- [x] 线上 `https://smarttimer-console.pages.dev` 重新发布，12998 字节，含 deviceCard
+
+### 产物
+- `智能定时器_v1.9.4.apk`（versionCode 195，已安装真机）
+- `smarttimer-console/console.html` + `smarttimer-app/app/src/main/assets/console.html`（同源）
+- `exacttimer/src/main/java/...` 已同步（29 个 kt 完全一致）
+
+### 注意
+- 升级后设备码变为随机值（本机 `st-fpfvrb`）；网页版需填设备码才能看到新数据，
+  旧 `main` 记录因 RLS 无 DELETE 权限删不掉（无害，已清空其指令队列）
+- `st_commands` 的 DELETE 权限未开放（RLS 只给 anon insert/update/select），
+  控制台不做「删除指令记录」，只删除定时器
+
+---
+
+## v1.9.5 修复：后台被清理后远程控制失效（2026-12-08）
+
+### 现象
+另一台手机下发指令后一直不执行。查云端 `st_commands` 发现两条问题：
+
+1. 指令 `passwd=s7579669`（少了首字母 `k`，正确应为 `kf7579669`），
+   被控端回写「口令不对，指令被拒绝」——这是控制端手输口令时的笔误。
+2. 被控端 `st_state` 从 09:33 到 10:21 近 48 分钟未上报，说明云端轮询闹钟已丢失。
+   根因：轮询闹钟只在「开机」和「保存远程设置」时排程，**进程被 force-stop /
+   用户清理后台后不会自动恢复**，而 `MainActivity.onCreate` 没有调用 `reschedule`。
+
+### 改动
+- `MainActivity.onCreate` 末尾无条件调用 `CloudCommandPoller.reschedule(this)`：
+  每次重新打开 App 都恢复轮询闹钟（内部按开关判断，关闭时安全 no-op）
+- 远程控制设置弹窗新增 **「立即轮询」** 中性按钮：下发指令后可手动触发一次，
+  不必等 5 分钟；未开启云端控制时给出提示
+- `console.html`：口令框提示「区分大小写，输错会在指令日志里显示」；
+  发送后 toast 明确指向日志；日志里含「口令/拒绝/未设置」的结果用红色显示
+
+### 验证（真机 realme）
+- [x] v1.9.5 安装后 force-stop → 正常启动（不带 dev_poll），
+      `dumpsys alarm` 出现 `ACTION_CLOUD_POLL` 的 RTC_WAKEUP 闹钟 → 启动恢复生效
+- [x] 用正确口令插入「定时器 状态」→ dev_poll → pending 变 done，
+      result 返回真实 4 条定时；错误口令的测试指令已删除
+- [x] 网页控制台重新发布，线上页面含新提示；测试指令已清空
+
+### 产物
+- `智能定时器_v1.9.5.apk`（versionCode 196，已安装真机）
+- `smarttimer-console/console.html` 与 `smarttimer-app/app/src/main/assets/console.html` 已同步
+- `exacttimer/` 镜像源码已同步
+
+### 给使用者的结论
+- 口令必须**完全一致**：`kf7579669`（不要把首字母 k 漏掉）
+- 被控手机**必须升级到 v1.9.5**，否则后台被清理后收不到指令
+- 下发后可在控制台「指令日志」看执行结果；被控端设置里有「立即轮询」可强制同步

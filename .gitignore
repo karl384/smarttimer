@@ -1,0 +1,39 @@
+# ---- Android / Gradle 构建产物 ----
+build/
+.gradle/
+.kotlin/
+*.apk
+*.aab
+*.ap_
+*.dex
+captures/
+.externalNativeBuild/
+.cxx/
+
+# ---- 签名与本地配置（绝不入库）----
+keystore.properties
+*.jks
+*.keystore
+*.p12
+local.properties
+
+# ---- 静态站点部署临时产物 ----
+dist/
+site.zip
+manifest.json
+/smarttimer-console/index.html
+.wrangler/
+
+# ---- 临时脚本 ----
+_check.mjs
+_syntax_check.js
+
+# ---- IDE / 系统 ----
+.idea/
+*.iml
+.DS_Store
+Thumbs.db
+
+# ---- WorkBuddy 本地数据 ----
+.workbuddy/
+*.genie

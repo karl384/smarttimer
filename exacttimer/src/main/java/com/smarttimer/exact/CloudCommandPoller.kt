@@ -1,0 +1,112 @@
+package com.smarttimer.exact
+
+import android.app.AlarmManager
+import android.app.PendingIntent
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.os.Build
+import android.util.Log
+import org.json.JSONObject
+
+/**
+ * 云端指令轮询：
+ *  1. 拉取 st_commands 里 status=pending 的指令；
+ *  2. 逐条校验口令（云端来源一律要求口令）→ 执行 → 回写结果；
+ *  3. 把本机定时列表 upsert 到 st_state，供控制台页面展示；
+ *  4. 用 setExactAndAllowWhileIdle 排下一次轮询（Doze 下系统可能拉长到约 9 分钟一次）。
+ */
+object CloudCommandPoller {
+
+    private const val TAG = "SmartTimer"
+    const val ACTION_POLL = "com.smarttimer.exact.ACTION_CLOUD_POLL"
+
+    /** 供 CloudPollReceiver 调；必须在子线程调用（内部走网络） */
+    fun pollOnce(context: Context) {
+        if (!RemoteSettings.isCloudEnabled(context)) return
+        val password = RemoteSettings.password(context)
+        val summary = try {
+            val commands = CloudApi.fetchPendingCommands(context)
+            var executed = 0
+            for (i in 0 until commands.length()) {
+                val row = commands.optJSONObject(i) ?: continue
+                val id = row.optLong("id", -1L)
+                val text = row.optString("cmd_text", "")
+                val pass = row.optString("passwd", "")
+                if (id < 0 || text.isBlank()) continue
+
+                // 云端来源一律要求口令，口令未设置视为全部拒绝
+                val result = when {
+                    password.isBlank() -> "未设置控制口令，指令被拒绝。请在本机「智能定时器 → 远程控制」里设置口令。"
+                    pass != password -> "口令不对，指令被拒绝。"
+                    else -> try {
+                        val cmd = RemoteCommandParser.parseBody(text.removePrefix("定时器"))
+                        RemoteCommandExecutor.execute(context, cmd)
+                    } catch (e: RemoteCommandParser.ParseException) {
+                        e.message ?: "指令格式不对"
+                    }
+                }
+                CloudApi.finishCommand(id, ok = password.isNotBlank() && pass == password, result = result)
+                Log.i(TAG, "cloud command #$id executed: ${result.take(80)}")
+                executed += 1
+            }
+            // 不管有没有新指令，都顺手把最新状态推上去（控制台看的是这个）
+            CloudApi.upsertState(context, CloudApi.buildStatePayload(context))
+            "ok, executed=$executed"
+        } catch (t: Throwable) {
+            Log.w(TAG, "cloud poll failed: ${t.message}")
+            "failed: ${t.message ?: t.javaClass.simpleName}"
+        }
+        RemoteSettings.markPolled(context, System.currentTimeMillis(), summary)
+    }
+
+    // ---------------- 轮询调度 ----------------
+
+    fun scheduleNext(context: Context) {
+        if (!RemoteSettings.isCloudEnabled(context)) return
+        val am = context.getSystemService(Context.ALARM_SERVICE) as? AlarmManager ?: return
+        val pi = pollPendingIntent(context)
+        val at = System.currentTimeMillis() + CloudConfig.POLL_INTERVAL_MS
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+            am.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, pi)
+        } else {
+            am.setExact(AlarmManager.RTC_WAKEUP, at, pi)
+        }
+    }
+
+    fun cancel(context: Context) {
+        val am = context.getSystemService(Context.ALARM_SERVICE) as? AlarmManager ?: return
+        am.cancel(pollPendingIntent(context))
+    }
+
+    /** 开关切换 / 开机后调用：按需恢复轮询 */
+    fun reschedule(context: Context) {
+        if (RemoteSettings.isCloudEnabled(context)) scheduleNext(context) else cancel(context)
+    }
+
+    private fun pollPendingIntent(context: Context): PendingIntent {
+        val i = Intent(context, CloudPollReceiver::class.java).setAction(ACTION_POLL)
+        return PendingIntent.getBroadcast(
+            context, 1001, i,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+    }
+}
+
+/** 轮询闹钟的入口；网络必须在子线程，用 goAsync 撑住广播生命周期 */
+class CloudPollReceiver : BroadcastReceiver() {
+
+    override fun onReceive(context: Context, intent: Intent) {
+        if (intent.action != CloudCommandPoller.ACTION_POLL) return
+        val result = goAsync()
+        val appContext = context.applicationContext
+        Thread {
+            try {
+                CloudCommandPoller.pollOnce(appContext)
+            } finally {
+                CloudCommandPoller.scheduleNext(appContext)
+                result.finish()
+            }
+        }.start()
+    }
+}
