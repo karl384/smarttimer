@@ -4,6 +4,15 @@
 
 > 当前版本 **v1.9.6**（`com.smarttimer.exact`，minSdk 24 / targetSdk 34）
 
+## 下载
+
+| 渠道 | 地址 |
+|---|---|
+| APK（最新版） | https://github.com/karl384/smarttimer/releases/latest |
+| 源码仓库 | https://github.com/karl384/smarttimer |
+| 网页控制台 | https://smarttimer-console.pages.dev |
+| 在线更新清单 | https://smarttimer-console.pages.dev/version.json |
+
 ## 功能
 
 | 模块 | 说明 |
@@ -23,7 +32,7 @@
 
 ## 在线更新
 
-`AppUpdater.kt` 从 `https://smarttimer-console.pages.dev/version.json`（GitHub raw 备用）读取版本清单：
+`AppUpdater.kt` 从 `https://smarttimer-console.pages.dev/version.json`（备用源：`https://raw.githubusercontent.com/karl384/smarttimer/main/smarttimer-console/version.json`）读取版本清单：
 
 ```json
 {
