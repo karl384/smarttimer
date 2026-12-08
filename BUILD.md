@@ -545,3 +545,47 @@ Edge 浏览器打开 Supabase 控制台，助手接管页面全程操作。
 - 口令必须**完全一致**：`kf7579669`（不要把首字母 k 漏掉）
 - 被控手机**必须升级到 v1.9.5**，否则后台被清理后收不到指令
 - 下发后可在控制台「指令日志」看执行结果；被控端设置里有「立即轮询」可强制同步
+
+---
+
+## v1.9.6 新增：在线更新（2026-12-08）
+
+### 功能
+- 每日自动检查一次（`onResume` 触发，24 小时内不重复），首页新增「检查更新」手动按钮
+- 发现新版本弹窗：当前版本 / 新版本 / 更新说明 / 体积，按钮「下载更新」「稍后」「忽略此版本」
+- 下载到 `getExternalFilesDir(Download/update)`，**强制校验 SHA-256**，不一致直接删除并报错
+- 安装走 `FileProvider`（`${applicationId}.fileprovider`）+ `ACTION_VIEW`；
+  Android 8+ 若未授权「安装未知应用」，先跳 `ACTION_MANAGE_UNKNOWN_APP_SOURCES`
+
+### 更新源（关键决策）
+- 清单：`https://smarttimer-console.pages.dev/version.json`（Cloudflare Pages，国内实测可达）
+- 备用源：GitHub raw（国内常不可达，仅作兜底）
+- APK：`https://smarttimer-console.pages.dev/app-release.apk`，MIME 正确返回
+  `application/vnd.android.package-archive`
+- 选 Pages 而非 GitHub Releases 的原因：`github.com` 在本机代理下 502、
+  `raw.githubusercontent.com` 000，手机端同样不稳；Pages 已验证可直连下载
+
+### 代码改动
+- 新增 `AppUpdater.kt`：fetch 清单 → 版本比对 → 弹窗 → 下载 → SHA-256 校验 → 安装
+- `AndroidManifest.xml`：加 `REQUEST_INSTALL_PACKAGES`、FileProvider、networkSecurityConfig
+- `res/xml/file_paths.xml`、`res/xml/network_security_config.xml`（禁明文）
+- `MainActivity.onResume` 调 `checkAuto`，首页加「检查更新」按钮
+- `smarttimer-console/deploy.sh` 现在同时发布 `console.html` + `version.json` + APK
+- 版本号 197 / 1.9.6
+
+### 真机验证（realme）
+- [x] 首页「检查更新」按钮渲染正常，点击有 Toast（logcat 有 TOAST 记录）
+- [x] 手机 `curl` 可直连 Pages 取 `version.json`、下载 APK（PK 头正确）
+- [x] 临时把清单改成 `1.9.7-test` → 弹窗正确显示「发现新版本 v1.9.7-test」+ 三个按钮
+- [x] 点「下载更新」→ APK 落盘 `/sdcard/Android/data/.../Download/update/`，
+      SHA-256 校验通过（清单里的哈希与线上文件一致）
+- [x] 系统弹出「安装未知应用」授权页（预期行为，用户开启即可安装）
+- [x] 恢复正式清单后线上 `versionCode=197`、APK 200/1712953 字节；真机已装 v1.9.6
+
+### GitHub 发布状态
+- 本地已 `git init -b main`，4 个提交，101 个文件；签名口令/keystore/APK 均已排除
+- `github.com` 与浏览器访问均超时（代理 502 / ERR_CONNECTION_TIMED_OUT），
+  **但 `api.github.com` 与 `uploads.github.com` 可达**
+- 已写好 `publish-github.sh`：走 Git Data API（blob→tree→commit→ref）建仓推送，
+  并创建 Release 上传 APK。需要 `GH_TOKEN=<带 repo 权限的 PAT>` 才能执行
+- 待用户提供令牌后一条命令完成发布
