@@ -10,8 +10,10 @@
     <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
     <!-- 列出并拉起本机任意应用（选择「到点打开」的目标） -->
     <uses-permission android:name="android.permission.QUERY_ALL_PACKAGES" />
-    <!-- 远程控制 · 云端指令轮询 -->
+    <!-- 远程控制 · 云端指令实时接收 / 在线更新 -->
     <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
     <!-- 远程控制 · 短信指令（运行时授权） -->
     <uses-permission android:name="android.permission.RECEIVE_SMS" />
     <uses-permission android:name="android.permission.SEND_SMS" />
@@ -98,10 +100,15 @@
             </intent-filter>
         </receiver>
 
-        <!-- 远程控制 · 云端指令轮询闹钟 -->
+        <!-- 远程控制 · 云端指令轮询闹钟（实时通道断开时的兜底） -->
         <receiver
             android:name=".CloudPollReceiver"
             android:exported="false" />
+
+        <service
+            android:name=".CloudRealtimeService"
+            android:exported="false"
+            android:foregroundServiceType="dataSync" />
 
         <!-- 自动打卡：Android 上唯一合法的「跨应用点按钮」通道，需用户主动开启 -->
         <service

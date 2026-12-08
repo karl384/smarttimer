@@ -107,10 +107,10 @@ class MainActivity : Activity() {
             ui.postDelayed({ testPunch() }, 400L)
         }
 
-        // adb 排查入口：--ez dev_poll true → 立即执行一次云端指令轮询（不必等 5 分钟）
+        // adb 排查入口：--ez dev_poll true → 立即执行一次云端指令检查
         if (intent?.getBooleanExtra(EXTRA_DEV_POLL, false) == true) {
             Thread { CloudCommandPoller.pollOnce(this) }.start()
-            toast("已触发一次云端轮询")
+            toast("已触发一次云端指令检查")
         }
 
         // adb 排查入口：--ez dev_console true → 直接打开内置控制台（控制本机）
@@ -120,9 +120,10 @@ class MainActivity : Activity() {
             )
         }
 
-        // 进程被杀 / 用户清理后台后，云端轮询的闹钟会和进程一起丢失。
-        // 每次重新进入 App 都按需恢复一次，避免“云端开着却永远收不到指令”。
+        // 进程被杀 / 用户清理后台后，轮询闹钟和实时服务都会丢。
+        // 每次重新进入 App 都按需恢复：兜底闹钟 + 实时 WebSocket 前台服务。
         CloudCommandPoller.reschedule(this)
+        CloudRealtimeService.start(this)
     }
 
     override fun onStart() {
@@ -138,6 +139,8 @@ class MainActivity : Activity() {
     override fun onResume() {
         super.onResume()
         refresh()
+        // 服务若被系统清掉，回到前台时立刻拉起实时通道（在线时指令秒级执行）
+        CloudRealtimeService.start(this)
         // 在线更新：每天自动检查一次，发现新版本弹窗提示（手动入口在首页）
         AppUpdater.checkAuto(this)
     }
@@ -341,8 +344,8 @@ class MainActivity : Activity() {
         }
         statusCardRemote.addView(remoteSummary)
         statusCardRemote.addView(TextView(this).apply {
-            text = "点击设置：短信指令（白名单/口令）· 云端指令（5 分钟轮询）· " +
-                "指令示例「定时器 状态」「定时器 停用 打卡」"
+            text = "点击设置：短信指令（白名单/口令）· 云端指令（实时执行，断线时 1 分钟兜底）· " +
+                "指令示例「定时器 状态」「定时器 停用 #编号」"
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
             setTextColor(0xFF9CA3AF.toInt())
             setPadding(0, dp(5), 0, 0)
@@ -949,7 +952,8 @@ class MainActivity : Activity() {
     /**
      * 远程控制设置：短信指令 + 云端指令。
      * 短信通道需要 RECEIVE_SMS / SEND_SMS 运行时权限；云端通道只依赖网络，
-     * 开启后每 5 分钟轮询一次云端指令队列（Doze 下系统可能拉长到约 9 分钟）。
+     * v1.9.8 起开启后会启动前台服务订阅实时通知，指令一发出立即执行，
+     * 断线 / 后台被清理时由 1 分钟一次的轮询兜底。
      */
     private fun remoteSettingsDialog() {
         val box = LinearLayout(this).apply {
@@ -980,7 +984,7 @@ class MainActivity : Activity() {
         box.addView(passwordInput)
 
         val cloudCheck = CheckBox(this).apply {
-            text = "云端指令控制（网页控制台下发，本机每 5 分钟轮询一次）"
+            text = "云端指令控制（网页/另一台手机下发，本机实时执行；会显示一个常驻通知）"
             isChecked = RemoteSettings.isCloudEnabled(this@MainActivity)
         }
         box.addView(cloudCheck)
@@ -1004,10 +1008,11 @@ class MainActivity : Activity() {
             text = buildString {
                 append("指令都以「定时器」开头：\n")
                 append("定时器 状态\n")
-                append("定时器 启用 打卡 / 停用 打卡 / 删除 打卡\n")
-                append("定时器 时间 打卡 08:30\n")
-                append("定时器 重复 打卡 工作日 / 每天 / 周一三五\n")
+                append("定时器 启用 #编号 / 停用 打卡 / 删除 打卡\n")
+                append("定时器 时间 #编号 08:30 / 重复 打卡 工作日\n")
+                append("定时器 新增 打卡 08:30 工作日 应用=钉钉 精度=提前\n")
                 append("定时器 全部启用 / 全部停用\n")
+                append("编号见「定时器 状态」回执，同名定时用编号精确操作\n")
                 append("非白名单号码：定时器 口令 启用 打卡")
             }
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
@@ -1026,6 +1031,12 @@ class MainActivity : Activity() {
                 RemoteSettings.setPassword(this, passwordInput.text.toString())
                 val appliedId = RemoteSettings.setDeviceId(this, deviceInput.text.toString())
                 CloudCommandPoller.reschedule(this)
+                // 开关 / 设备码变了：实时服务随之启停或换订阅频道
+                if (RemoteSettings.isCloudEnabled(this)) {
+                    CloudRealtimeService.start(this)
+                } else {
+                    CloudRealtimeService.stop(this)
+                }
                 // 开短信控制但权限还没给：现在就申请
                 if (enablingSms && !hasSmsPermissions()) {
                     requestPermissions(SmsCommandReceiver.REQUIRED_PERMISSIONS, RC_SMS)
@@ -1037,12 +1048,12 @@ class MainActivity : Activity() {
                 toast("远程控制设置已保存 · 设备码 $appliedId")
                 refresh()
             }
-            .setNeutralButton("立即轮询") { _, _ ->
+            .setNeutralButton("立即检查") { _, _ ->
                 if (!RemoteSettings.isCloudEnabled(this)) {
                     toast("请先勾选「云端指令控制」并保存")
                 } else {
                     Thread { CloudCommandPoller.pollOnce(this) }.start()
-                    toast("已触发一次云端轮询，稍后刷新控制台可看执行结果")
+                    toast("已触发一次云端指令检查，结果看控制台日志")
                 }
             }
             .setNegativeButton("取消", null)

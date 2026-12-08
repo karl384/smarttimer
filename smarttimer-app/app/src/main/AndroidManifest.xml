@@ -12,6 +12,9 @@
     <uses-permission android:name="android.permission.QUERY_ALL_PACKAGES" />
     <!-- 远程控制 · 云端指令轮询 / 在线更新 -->
     <uses-permission android:name="android.permission.INTERNET" />
+    <!-- 远程控制 · 实时接收指令的前台服务（Android 14 起必须声明 type 对应权限） -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
     <!-- 在线更新：安装下载的新版 APK -->
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
     <!-- 远程控制 · 短信指令（运行时授权） -->
@@ -121,10 +124,16 @@
             </intent-filter>
         </receiver>
 
-        <!-- 远程控制 · 云端指令轮询闹钟 -->
+        <!-- 远程控制 · 云端指令轮询闹钟（实时通道断开时的兜底） -->
         <receiver
             android:name=".CloudPollReceiver"
             android:exported="false" />
+
+        <!-- 远程控制 · 实时接收指令：常驻 WebSocket，指令一发出立即执行 -->
+        <service
+            android:name=".CloudRealtimeService"
+            android:exported="false"
+            android:foregroundServiceType="dataSync" />
 
         <!-- 自动打卡：Android 上唯一合法的「跨应用点按钮」通道，需用户主动开启 -->
         <service

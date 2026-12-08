@@ -35,7 +35,8 @@ class BootReceiver : BroadcastReceiver() {
             ExactAlarmScheduler.schedule(context, restored)
         }
 
-        // 云端指令轮询的闹钟也会被重启清掉，按需恢复
+        // 云端指令轮询的闹钟也会被重启清掉，按需恢复；实时服务一并拉起
         CloudCommandPoller.reschedule(context)
+        CloudRealtimeService.start(context)
     }
 }

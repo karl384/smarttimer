@@ -10,18 +10,22 @@ import android.util.Log
 import org.json.JSONObject
 
 /**
- * 云端指令轮询：
+ * 云端指令执行：
  *  1. 拉取 st_commands 里 status=pending 的指令；
  *  2. 逐条校验口令（云端来源一律要求口令）→ 执行 → 回写结果；
- *  3. 把本机定时列表 upsert 到 st_state，供控制台页面展示；
- *  4. 用 setExactAndAllowWhileIdle 排下一次轮询（Doze 下系统可能拉长到约 9 分钟一次）。
+ *  3. 把本机定时列表 upsert 到 st_state，供控制台页面展示。
+ *
+ * v1.9.8 起主触发方式是 CloudRealtimeService 的 WebSocket 广播（指令一发出就执行），
+ * 这里的 AlarmManager 轮询只作断线 / 后台被清理时的兜底，间隔 1 分钟。
+ * pollOnce 加 @Synchronized：实时回调和兜底闹钟可能同时到达，避免同一条指令被跑两次。
  */
 object CloudCommandPoller {
 
     private const val TAG = "SmartTimer"
     const val ACTION_POLL = "com.smarttimer.exact.ACTION_CLOUD_POLL"
 
-    /** 供 CloudPollReceiver 调；必须在子线程调用（内部走网络） */
+    /** 供 CloudPollReceiver / CloudRealtimeService 调；必须在子线程调用（内部走网络） */
+    @Synchronized
     fun pollOnce(context: Context) {
         if (!RemoteSettings.isCloudEnabled(context)) return
         val password = RemoteSettings.password(context)

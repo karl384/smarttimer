@@ -649,3 +649,61 @@ Edge 浏览器打开 Supabase 控制台，助手接管页面全程操作。
 - 线上 `version.json` 会被 CDN 缓存（旧哈希会让新 APK 校验失败）→ `deploy.sh` 生成
   `dist/_headers` 给 `/version.json` 加 `Cache-Control: no-store, must-revalidate`；
   实测无参数请求连续 3 次都返回最新哈希，响应头带 no-store
+
+---
+
+## v1.9.8：实时执行 + 按编号精确操作 + 远程新增完整配置（2026-12-08）
+
+### 起因
+- 排查「17 点后发的口令没成功」：云端 id=8 显示口令校验通过、手机也在线，
+  失败原因是手机上 4 条定时同名「打开钉钉打卡」，`matchOne()` 命中多条直接拒绝。
+  同时 18:05 下发、18:16 才执行（5 分钟轮询 + Doze 推迟），用户要求改为立即执行。
+- 用户追加：远程新增不能只有名称/时间/重复三项，要像被控端手动新增一样能选任意 App。
+
+### 实时指令（核心改动）
+- 放弃 Supabase `postgres_changes`：实测 join 后收到
+  `system / "Unable to subscribe to changes... Realtime is enabled"` →
+  表 `st_commands` 不在 publication `supabase_realtime`，开通需要去 Dashboard 执行 SQL。
+- 改用 **Realtime Broadcast**：
+  - 控制端 POST 指令成功后 `POST /realtime/v1/api/broadcast`
+    `{messages:[{topic:"st-notify-<设备码>",event:"new-command",payload:{},private:false}]}` → 202
+  - 手机端 WebSocket 连 `wss://<project>.supabase.co/realtime/v1/websocket?apikey=..&vsn=1.0.0`，
+    join topic `realtime:st-notify-<设备码>`，实测能收到 broadcast
+  - CORS：preflight 与实际 POST 均回 `Access-Control-Allow-Origin: *`，网页版可直接发
+  - App 内置控制台另加 `__ST_ANDROID__.notifyCommand(device)` 原生桥（`CloudApi.notifyNewCommand`），
+    用 HttpURLConnection 发，完全绕开 WebView 跨域
+- 新增 `CloudRealtimeService.kt`：前台服务（`foregroundServiceType=dataSync`、
+  `FOREGROUND_SERVICE` / `FOREGROUND_SERVICE_DATA_SYNC` 权限）+ OkHttp WebSocket，
+  25 秒 Phoenix 心跳 + 25 秒 OkHttp ping，断线指数退避重连（1s→30s），
+  连接建立时补跑一次防漏单；`START_STICKY` + 开机/更新广播 + `onResume` 拉起。
+  广播只是「提醒去拉」，真正执行仍过手机端口令校验，伪造广播无安全影响。
+- `CloudCommandPoller.pollOnce` 加 `@Synchronized`（实时回调与兜底闹钟并发不会重复执行）；
+  `CloudConfig.POLL_INTERVAL_MS` 5 分钟 → **1 分钟**，仅作兜底。
+- `MainActivity` 云端开关保存时启停服务；设备码变化由服务在 `onStartCommand` 检测并换频道。
+- 实测（Node 端到端模拟）：指令写入 201 → 广播到达 WebSocket **1025 ms** →
+  手机拉取执行 + 回写完成 **2051 ms**；清理测试行 204。
+
+### 按编号精确操作
+- `RemoteCommandParser.targetId()` 识别 `#552382` / `id:552382` / 纯数字；
+  注意 `parseBody` 的 split 把 `#` 当分隔符，所以 `#552382` 会落成纯数字 token，仍可识别。
+- `RemoteCommandExecutor.match()` 编号优先按 `TimerSpec.id` 精确匹配；
+  多条同名时回执列出每条的 `#编号` 并提示「定时器 停用 #xxx」；
+  `statusText()` 每条带 `#编号`，`helpText()` 补充语法。
+- 控制台每条定时显示 `#编号` 标签，启用/停用/删除/改时间/改重复一律按编号下发。
+
+### 远程新增完整配置
+- 指令新增可选项（顺序不限）：`应用=包名或应用名`、`精度=准时/提前/延后`、`打开=是/否`。
+  `Command` 增加 launchPackage / jitter / launchApp 三个可选字段。
+- `CloudApi.buildStatePayload()` 上报 `apps`（`AppLauncher.launchableApps()` 前 200 个，包名+显示名），
+  控制台「打开应用」下拉直接选被控手机上的任意 App；手输栏支持包名/应用名。
+- `RemoteCommandExecutor.add()`：`resolveApp()` 先按包名 `isInstalled`，再按显示名匹配；
+  手机上没装就拒绝；`JitterRule.early()/late()` 对应提前/延后 5 分钟内随机；
+  `launchApp=false` 表示仅提醒；自动打卡仍需本机校准，远程一律 `PunchRule.OFF`。
+
+### 依赖与产物
+- 引入 `com.squareup.okhttp3:okhttp:4.12.0`（唯一第三方网络库；`readTimeout=0` 长连接），
+  `smarttimer-app` 与 `exacttimer` 镜像的 build.gradle.kts 同步。
+- versionCode **199** / versionName **1.9.8**；`智能定时器_v1.9.8.apk`
+  2,141,512 字节，SHA-256 `676e43bb53e4adee09f1c974434c3e6559c85743faab0c1c6301ed0696b712d1`；
+  `aapt` 确认 199/1.9.8，`apksigner verify --print-certs` 证书与 v1.9.6/1.9.7 一致，可覆盖安装。
+- 顺手把 id=7（设备码误写 `st-fpfyrb` 的永久 pending）PATCH 成 done 并写明原因，云端 pending 清零。

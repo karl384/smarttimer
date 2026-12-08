@@ -45,7 +45,7 @@ object RemoteCommandExecutor {
             val next = if (spec.enabled) {
                 if (spec.isRepeating) "，下次 ${fmt(spec.triggerAtMillis, "MM-dd HH:mm")}" else ""
             } else "，已停用"
-            "$state $head 「${spec.label}」$next"
+            "$state #${spec.id} $head 「${spec.label}」$next"
         }
         return "共 ${timers.size} 条定时：\n$body"
     }
@@ -58,8 +58,9 @@ object RemoteCommandExecutor {
         append("定时器 删除 名称\n")
         append("定时器 时间 名称 08:30\n")
         append("定时器 重复 名称 工作日|每天|周末|周一三五\n")
-        append("定时器 新增 名称 08:30 [工作日|每天|周末|仅一次]（名称不带空格）\n")
-        append("定时器 全部启用 / 全部停用")
+        append("定时器 新增 名称 08:30 [工作日|每天|周末|仅一次] [应用=包名] [精度=提前|延后] [打开=是|否]\n")
+        append("定时器 全部启用 / 全部停用\n")
+        append("名称可换成编号 #12345（见「状态」回执）：定时器 停用 #552382，同名定时用编号精确操作")
     }
 
     // ---------------- 名称匹配 ----------------
@@ -67,6 +68,10 @@ object RemoteCommandExecutor {
     private fun match(context: Context, name: String): List<TimerSpec> {
         val all = TimerStore.all(context)
         if (name == "全部" || name == "所有") return all
+        // 编号优先：同名定时可用 #552382 精确定位到其中一条
+        RemoteCommandParser.targetId(name)?.let { id ->
+            return all.filter { it.id == id }
+        }
         val exact = all.filter { it.label == name }
         if (exact.isNotEmpty()) return exact
         return all.filter { it.label.contains(name) || name.contains(it.label) }
@@ -75,9 +80,10 @@ object RemoteCommandExecutor {
     private fun matchOne(context: Context, name: String): Pair<TimerSpec?, String> {
         val hits = match(context, name)
         return when {
-            hits.isEmpty() -> null to "没找到叫「$name」的定时，发「定时器 状态」查看全部"
+            hits.isEmpty() -> null to "没找到「$name」对应的定时，发「定时器 状态」查看全部编号"
             hits.size > 1 -> null to "有 ${hits.size} 条定时都匹配「$name」：" +
-                hits.joinToString("、") { "「${it.label}」" } + "，请用更完整的名称"
+                hits.joinToString("、") { "「${it.label}」#${it.id}" } +
+                "，请改用编号精确操作，例如「定时器 停用 #${hits.first().id}」"
             else -> hits[0] to ""
         }
     }
@@ -239,10 +245,27 @@ object RemoteCommandExecutor {
         val name = command.target?.trim().orEmpty()
         if (name.isBlank()) return "新增失败：名称不能为空"
         if (name.length > 40) return "新增失败：名称太长（最多 40 字）"
-        // 同名会让「启用 打卡」这类指令匹配到多条，直接拒绝，提示改用改时间/改重复
+        // 同名会让「启用 打卡」这类按名称的指令匹配到多条，直接拒绝（现在可用 #编号 精确操作已有定时）
         if (TimerStore.all(context).any { it.label == name }) {
-            return "已存在名为「$name」的定时，请换个名称；要改它请用「定时器 时间 $name 08:30」"
+            return "已存在名为「$name」的定时，请换个名称；要改已有那条请用「定时器 时间 #编号 08:30」，编号见「定时器 状态」"
         }
+
+        // 目标应用：包名或应用显示名，和手机端「到点打开 → 更换」是同一份列表。
+        // 手机上没装就直接拒绝，避免建出一条到点拉不起来的定时。
+        val wanted = command.launchPackage?.trim().orEmpty()
+        val pkg = if (wanted.isBlank()) {
+            AppLauncher.DINGTALK_PACKAGE
+        } else {
+            resolveApp(context, wanted)
+                ?: return "新增失败：手机上找不到应用「$wanted」。请在控制台「打开应用」下拉里选，或填完整包名"
+        }
+        val appLabel = AppLauncher.labelOf(context, pkg) ?: pkg
+        val jitter = when (command.jitter) {
+            JitterMode.EARLY -> JitterRule.early()
+            JitterMode.LATE -> JitterRule.late()
+            else -> JitterRule()
+        }
+        val launchApp = command.launchApp ?: true
 
         val now = System.currentTimeMillis()
         val rule = command.repeat!!.copy(hour = command.hour, minute = command.minute)
@@ -256,14 +279,14 @@ object RemoteCommandExecutor {
             id = TimerStore.newId(context),
             label = name,
             triggerAtMillis = base,
-            launchApp = true,
+            launchApp = launchApp,
             autoOpenSeconds = 3,
             repeat = rule,
             baseAtMillis = base,
-            jitter = JitterRule(),           // 默认准时，不带随机提前/延后
-            launchPackage = AppLauncher.DINGTALK_PACKAGE,
-            launchLabel = AppLauncher.DINGTALK_LABEL,
-            punch = PunchRule.OFF,           // 远程不开启自动打卡
+            jitter = jitter,
+            launchPackage = pkg,
+            launchLabel = appLabel,
+            punch = PunchRule.OFF,           // 自动点击需本机校准坐标，远程一律不开启
             enabled = true
         )
         val spec = draft.withNextOccurrence(now)
@@ -271,7 +294,17 @@ object RemoteCommandExecutor {
         TimerStore.upsert(context, spec)
         ExactAlarmScheduler.schedule(context, spec)
         return "已新增「$name」：${rule.label()} ${hm(command.hour, command.minute)}，" +
-            "下次 ${fmt(spec.triggerAtMillis, "MM-dd HH:mm")}；默认准时触发、拉起钉钉，自动打卡保持关闭"
+            "下次 ${fmt(spec.triggerAtMillis, "MM-dd HH:mm")}；" +
+            (if (launchApp) "到点打开「$appLabel」" else "仅提醒，不自动打开应用") +
+            "，${jitter.label()}；自动打卡保持关闭"
+    }
+
+    /** 「应用=」既接受包名，也接受手机上报的应用显示名（控制台下拉里显示的是中文名） */
+    private fun resolveApp(context: Context, value: String): String? {
+        if (AppLauncher.isInstalled(context, value)) return value
+        return AppLauncher.launchableApps(context)
+            .firstOrNull { it.label.equals(value, ignoreCase = true) }
+            ?.packageName
     }
 
     // ---------------- 工具 ----------------

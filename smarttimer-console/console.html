@@ -68,15 +68,21 @@
   .addrow { display: flex; flex-wrap: wrap; gap: 8px; }
   .addrow input, .addrow select { width: auto; flex: 1 1 130px; margin-bottom: 8px; font-size: 14px; }
   .addrow button { height: 40px; }
+  .tid {
+    display: inline-block; margin-right: 6px; padding: 1px 6px; border-radius: 6px;
+    background: #eef2ff; color: #4338ca; font-size: 11px; font-weight: 600; vertical-align: middle;
+  }
 </style>
 </head>
 <body>
   <h1>智能定时器 · 远程控制台</h1>
-  <div class="sub" id="deviceLine">指令下发后，手机会在下一次轮询时执行（开启云端控制后每 5 分钟一次）。所有指令都带口令校验。</div>
+  <div class="sub" id="deviceLine">指令实时推送，手机在线时立即执行（1 秒内）；实时通道断开时 1 分钟轮询兜底。所有指令都带口令校验。</div>
 
   <div class="banner">
     能力说明：<b>新增、开关、删除、改时间、改重复、全部启用/停用</b> 均已支持，直接在下方点按钮即可。
-    远程新增的定时默认「准时触发 + 拉起钉钉 + 自动打卡关闭」，需要随机偏移或自动点击时，到手机上点开这条继续编辑。
+    每条定时前的 <b>#编号</b> 是精确定位用的，控制台按钮一律按编号下发 —— 就算多条定时同名也能单独操作。
+    远程新增可选 <b>被控手机上的任意 App</b>、触发精度（准时 / 提前 / 延后随机）、是否自动打开，和手机上手动新增一致；
+    自动打卡需要本机校准坐标，远程一律默认关闭。
   </div>
 
   <div class="errbar" id="errbar"></div>
@@ -101,13 +107,13 @@
       <span class="chip warn" data-cmd="定时器 全部停用">全部停用</span>
       <span class="chip" data-cmd="定时器 帮助">指令帮助</span>
     </div>
-    <input id="cmd" placeholder="自定义指令，如：定时器 时间 打卡 08:30">
+    <input id="cmd" placeholder="自定义指令，如：定时器 时间 #552382 08:30">
     <button id="send">发送指令</button>
     <div class="note" id="pollHint"></div>
   </div>
 
   <div class="card">
-    <h2>远程新增定时</h2>
+    <h2>远程新增定时（和手机上手动新增一致）</h2>
     <div class="addrow">
       <input id="newName" placeholder="名称，如 上班打卡">
       <input id="newTime" placeholder="08:30" inputmode="numeric">
@@ -118,14 +124,26 @@
         <option value="周末">周末</option>
         <option value="周一三五">周一三五</option>
       </select>
+      <select id="newApp"><option value="">打开应用：钉钉（默认）</option></select>
+      <input id="newAppManual" placeholder="或填包名 / 应用名">
+      <select id="newJitter">
+        <option value="准时">准时触发</option>
+        <option value="提前">提前 5 分钟内随机</option>
+        <option value="延后">延后 5 分钟内随机</option>
+      </select>
+      <select id="newLaunch">
+        <option value="是">到点自动打开</option>
+        <option value="否">仅提醒，不打开应用</option>
+      </select>
       <button id="addTimer">新增</button>
     </div>
-    <div class="note">名称不要带空格。指令下发后由手机执行，结果看下方「最近指令与结果」；重名会被拒绝。</div>
+    <div class="note">名称不要带空格。「打开应用」列表来自被控手机上报的已安装应用（下拉留空时才用手输栏，可填完整包名）。
+      自动打卡需本机校准，远程默认关闭。指令实时执行，结果看下方「最近指令与结果」；重名会被拒绝。</div>
   </div>
 
   <div class="card">
     <h2>手机上的定时（点按钮直接操作）</h2>
-    <div id="timers"><div class="empty">还没有收到手机上报，等手机完成一次轮询。</div></div>
+    <div id="timers"><div class="empty">还没有收到手机上报，等手机上报一次状态。</div></div>
   </div>
 
   <div class="card">
@@ -188,8 +206,8 @@
 
   function renderDeviceLine() {
     $('deviceLine').innerHTML = DEVICE === 'main'
-      ? '指令下发后，手机会在下一次轮询时执行（开启云端控制后每 5 分钟一次）。所有指令都带口令校验。'
-      : '当前控制设备：<b>' + esc(DEVICE) + '</b> · 指令下发后手机在下次轮询执行（每 5 分钟一次）'
+      ? '指令实时推送，手机在线时立即执行；断线时 1 分钟轮询兜底。所有指令都带口令校验。'
+      : '当前控制设备：<b>' + esc(DEVICE) + '</b> · 指令实时推送、立即执行；断线时 1 分钟轮询兜底'
   }
   renderDeviceLine()
 
@@ -253,7 +271,20 @@
         method: 'POST',
         body: JSON.stringify({ device: DEVICE, cmd_text: text, passwd: pw, source: EMBED ? 'app' : 'web' }),
       })
-      toast('指令已下发；手机下次轮询后，下方「指令日志」会显示执行结果')
+      // 实时通知：被控手机的常驻服务订阅了 st-notify-<设备码>，收到立刻拉取执行。
+      // App 内置控制台走原生桥（不受跨域限制），网页版直接 fetch。
+      // 广播发不出去也没关系，手机端还有 1 分钟一次的兜底轮询，不会丢指令。
+      if (window.__ST_ANDROID__ && window.__ST_ANDROID__.notifyCommand) {
+        window.__ST_ANDROID__.notifyCommand(DEVICE)
+      } else {
+        fetch(ENDPOINT + '/realtime/v1/api/broadcast', {
+          method: 'POST', headers: HEADERS,
+          body: JSON.stringify({ messages: [{
+            topic: 'st-notify-' + DEVICE, event: 'new-command', payload: {}, private: false
+          }] })
+        }).catch(() => {})
+      }
+      toast('指令已发出，手机实时执行；结果看下方「最近指令与结果」')
       $('cmd').value = ''
       loadLogs()
     } catch (e) {
@@ -271,17 +302,35 @@
     c.addEventListener('click', () => sendCommand(c.dataset.cmd))
   })
 
-  // 远程新增：拼成「定时器 新增 名称 08:30 工作日」，由手机端解析并落库排期
+  // 被控手机上报的已安装应用，填进「打开应用」下拉（值用包名，避免中文名带空格）
+  function fillApps(list) {
+    const sel = $('newApp')
+    const keep = sel.value
+    sel.innerHTML = '<option value="">打开应用：钉钉（默认）</option>' +
+      (Array.isArray(list) ? list : []).map(a =>
+        `<option value="${esc(a.pkg)}">${esc(a.label)}</option>`).join('')
+    if (keep) sel.value = keep
+  }
+
+  // 远程新增：和手机端新增表单一一对应，拼成带可选项的指令，由手机端解析落库排期
   $('addTimer').addEventListener('click', () => {
     const name = $('newName').value.trim()
     const time = $('newTime').value.trim()
     const rule = $('newRepeat').value
+    const app = $('newApp').value.trim() || $('newAppManual').value.trim()
+    const jitter = $('newJitter').value
+    const launch = $('newLaunch').value
     if (!name) { toast('请填写定时名称'); return }
     if (/[\s#,，、。]/.test(name)) { toast('名称不要带空格或标点'); return }
     if (!/^\d{1,2}[:：.点时]\d{1,2}分?$/.test(time) && !/^\d{1,2}点半$/.test(time) && !/^\d{3,4}$/.test(time)) {
       toast('时间格式如 08:30 / 8点半 / 0830'); return
     }
-    sendCommand(`定时器 新增 ${name} ${time} ${rule}`)
+    if (/\s/.test(app)) { toast('应用名不能带空格，请用下拉选择或填完整包名'); return }
+    let cmd = `定时器 新增 ${name} ${time} ${rule}`
+    if (app) cmd += ` 应用=${app}`
+    if (jitter !== '准时') cmd += ` 精度=${jitter}`
+    if (launch === '否') cmd += ' 打开=否'
+    sendCommand(cmd)
     $('newName').value = ''
     $('newTime').value = ''
   })
@@ -296,6 +345,7 @@
       const data = rows && rows[0]
       const box = $('timers')
       const payload = data && data.payload
+      fillApps(payload && payload.apps)
       currentTimers = (payload && Array.isArray(payload.timers)) ? payload.timers : []
       if (currentTimers.length === 0) {
         box.innerHTML = '<div class="empty">暂无定时，或手机还没上报过状态。</div>'
@@ -307,8 +357,11 @@
           const toggle = t.enabled
             ? `<button class="ghost" data-act="stop" data-i="${i}">停用</button>`
             : `<button class="ok" data-act="start" data-i="${i}">启用</button>`
+          // 有编号就显示出来；手机端上报的状态里带 id（旧版本可能没有，退回按名称操作）
+          const hasId = t.id !== undefined && t.id !== null && t.id !== ''
+          const idTag = hasId ? `<span class="tid">#${esc(t.id)}</span>` : ''
           return `<div class="timer">
-            <div class="name">${esc(t.label)} ${badge}</div>
+            <div class="name">${idTag}${esc(t.label)} ${badge}</div>
             <div class="meta">${esc(t.repeat)} ${esc(t.time)}${t.next ? ' · 下次 ' + esc(t.next) : ''} · ${esc(t.target)}${t.punch ? ' · 自动打卡' : ''}</div>
             <div class="ops">
               ${toggle}
@@ -322,22 +375,25 @@
           b.addEventListener('click', () => {
             const t = currentTimers[Number(b.dataset.i)]
             if (!t) return
-            const name = t.label
+            // 关键：一律按编号下发，多条同名定时也能精确操作其中一条
+            const hasId = t.id !== undefined && t.id !== null && t.id !== ''
+            const ref = hasId ? '#' + t.id : t.label
+            const name = '「' + t.label + '」' + (hasId ? ' #' + t.id : '')
             switch (b.dataset.act) {
-              case 'start':  sendCommand(`定时器 启用 ${name}`); break
-              case 'stop':   sendCommand(`定时器 停用 ${name}`); break
+              case 'start':  sendCommand(`定时器 启用 ${ref}`); break
+              case 'stop':   sendCommand(`定时器 停用 ${ref}`); break
               case 'time': {
-                const v = prompt(`给「${name}」设置新时间`, t.time || '08:30')
-                if (v && v.trim()) sendCommand(`定时器 时间 ${name} ${v.trim()}`)
+                const v = prompt(`给 ${name} 设置新时间`, t.time || '08:30')
+                if (v && v.trim()) sendCommand(`定时器 时间 ${ref} ${v.trim()}`)
                 break
               }
               case 'repeat': {
-                const v = prompt(`给「${name}」设置重复规则\n可用：每天 / 工作日 / 周末 / 仅一次 / 周一三五`, '工作日')
-                if (v && v.trim()) sendCommand(`定时器 重复 ${name} ${v.trim()}`)
+                const v = prompt(`给 ${name} 设置重复规则\n可用：每天 / 工作日 / 周末 / 仅一次 / 周一三五`, '工作日')
+                if (v && v.trim()) sendCommand(`定时器 重复 ${ref} ${v.trim()}`)
                 break
               }
               case 'delete': {
-                if (confirm(`确定删除「${name}」？此操作不可撤销。`)) sendCommand(`定时器 删除 ${name}`)
+                if (confirm(`确定删除 ${name}？此操作不可撤销。`)) sendCommand(`定时器 删除 ${ref}`)
                 break
               }
             }
@@ -383,7 +439,8 @@
   loadTimers()
   loadLogs()
   setInterval(loadTimers, 15000)
-  setInterval(loadLogs, 15000)
+  // 实时执行后结果回写很快，日志缩短到 5 秒一刷，点完按钮马上能看到回执
+  setInterval(loadLogs, 5000)
 </script>
 </body>
 </html>

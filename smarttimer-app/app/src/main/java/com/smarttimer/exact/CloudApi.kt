@@ -104,13 +104,49 @@ object CloudApi {
         }
     }
 
+    /**
+     * 控制端下发指令后调用：向被控手机订阅的 Realtime 频道发一条广播，
+     * 它的前台服务收到就会立刻拉取执行。走原生 HTTP 时不受 CORS 影响。
+     * 广播不含指令内容，也不参与口令校验，失败时手机端还有 1 分钟轮询兜底。
+     */
+    fun notifyNewCommand(device: String) {
+        val payload = JSONObject().apply {
+            put("messages", JSONArray().put(JSONObject().apply {
+                put("topic", CloudConfig.NOTIFY_TOPIC_PREFIX + device)
+                put("event", "new-command")
+                put("payload", JSONObject())
+                put("private", false)
+            }))
+        }
+        val conn = open("POST", CloudConfig.BROADCAST_URL)
+        try {
+            conn.doOutput = true
+            conn.setRequestProperty("Content-Type", "application/json")
+            conn.outputStream.use { it.write(payload.toString().toByteArray()) }
+            val code = conn.responseCode
+            if (code !in 200..299) Log.w(TAG, "notifyNewCommand HTTP $code")
+        } finally {
+            conn.disconnect()
+        }
+    }
+
     private fun isoNow(): String =
         java.text.SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ssXXX", Locale.US)
             .format(java.util.Date())
 
-    /** 把当前定时列表整理成上报 JSON */
+    /** 把当前定时列表 + 本机可启动应用整理成上报 JSON */
     fun buildStatePayload(context: Context): JSONObject {
         val timers = JSONArray()
+        // 供控制台「远程新增」里选目标应用：包名 + 显示名，最多 200 个
+        val apps = JSONArray()
+        runCatching {
+            AppLauncher.launchableApps(context).take(200).forEach { entry ->
+                apps.put(JSONObject().apply {
+                    put("label", entry.label)
+                    put("pkg", entry.packageName)
+                })
+            }
+        }
         TimerStore.all(context).sortedBy { it.triggerAtMillis }.forEach { spec ->
             timers.put(JSONObject().apply {
                 put("id", spec.id)
@@ -136,6 +172,7 @@ object CloudApi {
         }
         return JSONObject().apply {
             put("timers", timers)
+            put("apps", apps)
             put("reported_at", System.currentTimeMillis())
         }
     }

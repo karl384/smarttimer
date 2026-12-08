@@ -172,6 +172,14 @@ class RemoteConsoleActivity : Activity() {
         fun onInputError(reason: String) {
             runOnUiThread { showInputError(reason) }
         }
+
+        /** App 内置控制台走原生 HTTP 发实时通知，绕开 WebView 的跨域限制 */
+        @JavascriptInterface
+        fun notifyCommand(device: String) {
+            Thread {
+                runCatching { CloudApi.notifyNewCommand(device) }
+            }.start()
+        }
     }
 
     override fun onDestroy() {

@@ -22,6 +22,21 @@ object CloudConfig {
     /** Supabase PostgREST 数据面路径 */
     const val DB_BASE = "$ENDPOINT/rest/v1"
 
-    /** 云端轮询间隔（毫秒）。Doze 下系统可能把它拉长到约 9 分钟 */
-    const val POLL_INTERVAL_MS = 5 * 60_000L
+    /**
+     * 兜底轮询间隔（毫秒）。实时通道在线时指令由 WebSocket 立刻触发，
+     * 这里只在连接断开 / 进程被系统清理 / 控制端没发通知时补漏。
+     * 从 v1.9.8 前的 5 分钟缩短到 1 分钟。
+     */
+    const val POLL_INTERVAL_MS = 60_000L
+
+    /** Supabase Realtime WebSocket（Phoenix 协议），手机端订阅本机设备码的通知频道 */
+    const val REALTIME_WS_URL =
+        "wss://jhhbvgtpwkawklucyyiv.supabase.co/realtime/v1/websocket" +
+            "?apikey=$PUBLISHABLE_KEY&vsn=1.0.0"
+
+    /** 控制端下发指令后调用的广播端点（REST，控制端不需要 WebSocket 客户端） */
+    const val BROADCAST_URL = "$ENDPOINT/realtime/v1/api/broadcast"
+
+    /** 通知频道前缀；完整 topic = 前缀 + 设备码，只有被控手机自己订阅 */
+    const val NOTIFY_TOPIC_PREFIX = "st-notify-"
 }

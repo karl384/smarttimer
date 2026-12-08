@@ -1,7 +1,7 @@
 {
-  "versionCode": 198,
-  "versionName": "1.9.7",
+  "versionCode": 199,
+  "versionName": "1.9.8",
   "apkUrl": "https://smarttimer-console.pages.dev/app-release.apk",
-  "sha256": "bd333f72416803094d6d8b8337c63f8bcded45ee7e69ecdca1087b3b6f86727f",
-  "notes": "记住用过的设备码+口令（多台、一键连接）；设备码或口令不对统一在输入窗口提示「输入错误」；新增远程新增定时指令与控制台表单。"
+  "sha256": "676e43bb53e4adee09f1c974434c3e6559c85743faab0c1c6301ed0696b712d1",
+  "notes": "远程指令改为实时执行（约 1-2 秒，断线时 1 分钟轮询兜底）；同名定时可用 #编号 精确操作；远程新增支持被控手机上的任意 App、触发精度、是否自动打开。"
 }
