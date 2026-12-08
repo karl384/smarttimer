@@ -589,3 +589,56 @@ Edge 浏览器打开 Supabase 控制台，助手接管页面全程操作。
 - 已写好 `publish-github.sh`：走 Git Data API（blob→tree→commit→ref）建仓推送，
   并创建 Release 上传 APK。需要 `GH_TOKEN=<带 repo 权限的 PAT>` 才能执行
 - 待用户提供令牌后一条命令完成发布
+
+---
+
+## v1.9.7：设备记忆 + 输入错误提示 + 远程新增（2026-12-08）
+
+### 需求
+1. 「控制另一台手机」每次都要重输设备码和控制口令 → 要记住
+2. 不管设备码不对还是口令不对，都要在**输入窗口**统一提示「输入错误」
+3. 补上此前一直没做的「远程新增定时」
+
+### 设备记忆
+- `RemoteSettings` 新增 `peer_devices`（JSON 数组，最多 12 台），字段 `id / pw / alias / last`，
+  按最近使用倒序；`rememberPeer` / `touchPeer` / `forgetPeer` / `clearPeers`
+- 新增 `RemotePeerDialogs.kt`：`showPicker`（已记住设备列表，点一下直连）、
+  `showAddDialog`（新设备表单）、`showManageDialog`（删单台 / 清除全部）
+- 表单新增：备注、显示口令开关、「记住这台设备」勾选（取消勾选会顺手清掉旧记录，避免用旧口令连上）
+- `MainActivity` 首页按钮改为 `showPicker`；`RemoteConsoleActivity` 顶栏加「切换」，
+  抽出 `loadConsole()` 复用同一 WebView 换被控设备
+
+### 输入错误统一在窗口里提醒
+- 输入窗口用 `setOnShowListener` 接管「打开控制台」按钮：校验失败时**不关闭对话框**，
+  顶部红条显示「输入错误：设备码或口令不正确，请检查后重新输入」+ 具体原因，
+  两个输入框同时 `setError`；不再用一次性 toast
+- 云端两类错误都回传到同一个窗口：
+  - 控制台页面查 `st_state` 查不到该设备码 → `onInputError('设备码查不到对应手机…')`
+  - 指令结果里最新一条含「口令 / 拒绝 / 未设置」→ `onInputError('控制口令不正确…')`
+  - `console.html` 通过 `window.__ST_ANDROID__.onInputError()` 桥（`@JavascriptInterface`）回传，
+    App 重新弹出输入窗口并预填原凭证；网页版退化为页面顶部红条
+  - 页面侧 `inputErrorShown` 一次性标志防止 15 秒轮询反复弹窗；重新 loadConsole 会重置
+
+### 远程新增
+- `RemoteCommandParser` 新增 `Kind.ADD`：`定时器 新增 <名称> 08:30 [工作日|每天|周末|仅一次|周一三五]`
+  （重复可省略，默认仅一次；别名 添加 / 新加 / 增加）
+- `RemoteCommandExecutor.add()`：重名拒绝（避免「启用 打卡」匹配多条）→ 分配 `TimerStore.newId()` →
+  构造 `TimerSpec`（准时 `JitterRule()`、拉起钉钉、`PunchRule.OFF`、启用）→
+  `withNextOccurrence` → `TimerStore.upsert` → `ExactAlarmScheduler.schedule`
+- `TimerStore.newId()` 抽公共方法，`MainActivity.nextId()` 改为调用它
+- 网页控制台新增「远程新增定时」表单（名称 / 时间 / 重复下拉）+ banner 文案更新；
+  `assets/console.html` 已同步；`exacttimer/` 镜像全量同步
+
+### 版本与产物
+- versionCode **198** / versionName **1.9.7**，`TimerVersion.kt` 与 releaseNote 同步
+- `智能定时器_v1.9.7.apk`：1,722,821 字节，
+  SHA-256 `ebea93f7153570d014795ec70672b132fbeacf590a762d94a060b20ec447b61b`
+- `aapt dump badging` 确认 198 / 1.9.7；`apksigner verify` 证书与 v1.9.6 一致（可直接覆盖安装）
+- `gradle assembleRelease` 编译通过，仅 AppUpdater 一条 `versionCode` 弃用警告
+
+### GitHub 发布状态（更正上面 v1.9.6 的旧结论）
+- 已登录 `karl384`，`github.com` 恢复可达；改用原生 `git push`（空仓库首次 blob 会 409，
+  REST Data API 脚本 `publish-github.sh` 仅作备用）
+- 仓库 https://github.com/karl384/smarttimer 已公开，Release v1.9.6 已发布
+- v1.9.7 已发布 Release（198 / 1.9.7）；Cloudflare Pages 的 `version.json` / `index.html` /
+  `app-release.apk` 已同步部署，线上 APK 与本地 SHA-256 一致，已装设备可在线升级

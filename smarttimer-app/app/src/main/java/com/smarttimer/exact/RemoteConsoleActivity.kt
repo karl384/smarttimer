@@ -8,6 +8,7 @@ import android.graphics.Typeface
 import android.os.Bundle
 import android.util.TypedValue
 import android.view.Gravity
+import android.webkit.JavascriptInterface
 import android.webkit.WebChromeClient
 import android.webkit.WebSettings
 import android.webkit.WebView
@@ -23,15 +24,21 @@ import org.json.JSONObject
  *  - 用 loadDataWithBaseURL 给页面一个 https 来源，浏览器才会正常执行 fetch，
  *    也能让 Supabase 的 CORS 回显生效（实测 preflight 返回 *）；
  *  - 设备码 / 口令通过 window.__ST_PARAMS__ 注入，无需手输；
- *  - WebChromeClient 必须设置，否则页面里的 prompt()/confirm() 不会弹出。
+ *  - WebChromeClient 必须设置，否则页面里的 prompt()/confirm() 不会弹出；
+ *  - 页面通过 __ST_ANDROID__.onInputError() 把「设备码 / 口令不对」回传，
+ *    App 会重新弹出输入窗口，原地提示「输入错误」并让用户改，不跳页面。
  *
  * 两种用法：
  *  - 控制本机：device = 本机设备码，口令取本机设置；
- *  - 控制另一台手机：device / 口令由用户输入（另一台手机在「远程控制」里能看到设备码）。
+ *  - 控制另一台手机：从「已记住的设备」里一键选，或在输入窗口新填。
+ *    顶栏「切换」可以在控制台里直接换被控设备。
  */
 class RemoteConsoleActivity : Activity() {
 
     private var web: WebView? = null
+    private var deviceView: TextView? = null
+    private var currentDevice: String = ""
+    private var currentPw: String = ""
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -53,13 +60,24 @@ class RemoteConsoleActivity : Activity() {
             typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
             setTextColor(0xFF111827.toInt())
         })
-        titleBox.addView(TextView(this).apply {
-            text = "被控设备：" + device
+        deviceView = TextView(this).apply {
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
             setTextColor(0xFF6B7280.toInt())
             setPadding(0, dp(2), 0, 0)
-        })
+        }
+        titleBox.addView(deviceView)
         bar.addView(titleBox, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+        bar.addView(TextView(this).apply {
+            text = "切换"
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
+            setTextColor(0xFF2563EB.toInt())
+            setPadding(dp(12), dp(6), dp(6), dp(6))
+            setOnClickListener {
+                RemotePeerDialogs.showPicker(this@RemoteConsoleActivity) { peer ->
+                    loadConsole(peer.id, peer.password)
+                }
+            }
+        })
         bar.addView(TextView(this).apply {
             text = "关闭"
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
@@ -77,35 +95,9 @@ class RemoteConsoleActivity : Activity() {
             webChromeClient = WebChromeClient()
             webViewClient = WebViewClient()
             setBackgroundColor(0xFFF4F5F7.toInt())
+            addJavascriptInterface(AndroidBridge(), JS_BRIDGE)
         }
         web = view
-
-        val html = try {
-            assets.open("console.html").bufferedReader().use { it.readText() }
-        } catch (e: Exception) {
-            null
-        }
-
-        if (html == null) {
-            view.loadDataWithBaseURL(
-                BASE_URL,
-                "<html><body style='padding:24px;font-family:sans-serif'>控制台页面缺失（assets/console.html）。</body></html>",
-                "text/html", "UTF-8", null
-            )
-        } else {
-            val params = JSONObject().apply {
-                put("device", device)
-                put("pw", password)
-                put("embed", true)
-            }
-            val inject = "<script>window.__ST_PARAMS__=$params</script>"
-            val page = if (html.contains("<head>")) {
-                html.replaceFirst("<head>", "<head>$inject")
-            } else {
-                inject + html
-            }
-            view.loadDataWithBaseURL(BASE_URL, page, "text/html", "UTF-8", null)
-        }
 
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -118,6 +110,66 @@ class RemoteConsoleActivity : Activity() {
             LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f
         ))
         setContentView(root)
+
+        loadConsole(device, password)
+    }
+
+    /** 载入（或重新载入）某个被控设备的控制台；切换设备时复用同一个 WebView */
+    private fun loadConsole(device: String, password: String) {
+        currentDevice = device
+        currentPw = password
+        deviceView?.text = "被控设备：$device"
+
+        val html = try {
+            assets.open("console.html").bufferedReader().use { it.readText() }
+        } catch (e: Exception) {
+            null
+        }
+
+        val view = web ?: return
+        if (html == null) {
+            view.loadDataWithBaseURL(
+                BASE_URL,
+                "<html><body style='padding:24px;font-family:sans-serif'>控制台页面缺失（assets/console.html）。</body></html>",
+                "text/html", "UTF-8", null
+            )
+            return
+        }
+        val params = JSONObject().apply {
+            put("device", device)
+            put("pw", password)
+            put("embed", true)
+        }
+        val inject = "<script>window.__ST_PARAMS__=$params</script>"
+        val page = if (html.contains("<head>")) {
+            html.replaceFirst("<head>", "<head>$inject")
+        } else {
+            inject + html
+        }
+        view.loadDataWithBaseURL(BASE_URL, page, "text/html", "UTF-8", null)
+    }
+
+    /**
+     * 网页端在两种情况下回调：
+     *  1. 查不到该设备码的状态上报（设备码不存在 / 手机没开云端控制）；
+     *  2. 指令结果里出现「口令不对 / 拒绝 / 未设置」。
+     * 统一在输入窗口里提示「输入错误」，并预填刚才的凭证方便原地修改。
+     */
+    private fun showInputError(reason: String) {
+        RemotePeerDialogs.showAddDialog(
+            activity = this,
+            preset = PeerDevice(currentDevice, currentPw),
+            error = reason,
+            onConnect = { peer -> loadConsole(peer.id, peer.password) }
+        )
+    }
+
+    /** 供页面 JS 调用的桥；方法必须标注 @JavascriptInterface */
+    private inner class AndroidBridge {
+        @JavascriptInterface
+        fun onInputError(reason: String) {
+            runOnUiThread { showInputError(reason) }
+        }
     }
 
     override fun onDestroy() {
@@ -134,6 +186,7 @@ class RemoteConsoleActivity : Activity() {
     companion object {
         private const val EXTRA_DEVICE = "device"
         private const val EXTRA_PW = "pw"
+        private const val JS_BRIDGE = "__ST_ANDROID__"
 
         /** 给页面一个稳定来源，让 fetch / CORS 走正常网页通道 */
         private const val BASE_URL = "https://smarttimer.local/"

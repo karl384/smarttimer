@@ -388,7 +388,13 @@ class MainActivity : Activity() {
             text = "控制另一台手机"
             isAllCaps = false
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
-            setOnClickListener { remoteOtherDialog() }
+            setOnClickListener {
+                RemotePeerDialogs.showPicker(this@MainActivity) { peer ->
+                    startActivity(
+                        RemoteConsoleActivity.intent(this@MainActivity, peer.id, peer.password)
+                    )
+                }
+            }
         }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
         consoleCard.addView(consoleRow)
         root.addView(consoleCard, blockParams(top = 12))
@@ -523,7 +529,8 @@ class MainActivity : Activity() {
         consoleDeviceView.text = buildString {
             append("本机设备码：")
             append(RemoteSettings.deviceId(this@MainActivity))
-            append(" · 另一台手机装同款 App 后，填「设备码 + 口令」即可控制本机")
+            append(" · 另一台手机装同款 App 后，填「设备码 + 口令」即可控制本机；")
+            append("用过的设备会被记住，下次点「控制另一台手机」可一键连接")
         }
 
         listView.removeAllViews()
@@ -940,62 +947,6 @@ class MainActivity : Activity() {
     }
 
     /**
-     * 控制另一台手机：输入被控端的「设备码 + 口令」，打开内置控制台。
-     * 支持直接把「设备码:口令」整串粘到第一栏，自动拆分。
-     */
-    private fun remoteOtherDialog() {
-        val box = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(dp(22), dp(10), dp(22), dp(2))
-        }
-
-        box.addView(sectionLabel("被控手机的设备码"))
-        val idInput = EditText(this).apply {
-            hint = "例如 st-7k3f9a，或直接粘贴 st-7k3f9a:口令"
-            inputType = InputType.TYPE_CLASS_TEXT
-            setTextColor(0xFF111827.toInt())
-        }
-        box.addView(idInput)
-
-        box.addView(sectionLabel("被控手机的控制口令"))
-        val pwInput = EditText(this).apply {
-            hint = "在被控手机「远程控制」里设置的口令"
-            inputType = InputType.TYPE_CLASS_TEXT
-            setTextColor(0xFF111827.toInt())
-        }
-        box.addView(pwInput)
-
-        box.addView(TextView(this).apply {
-            text = "被控手机打开「远程控制台」区块即可看到自己的设备码。" +
-                "同一台手机的口令也可用短信通道验证，两处一致。"
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
-            setTextColor(0xFF6B7280.toInt())
-            setPadding(0, dp(8), 0, 0)
-        })
-
-        AlertDialog.Builder(this)
-            .setTitle("控制另一台手机")
-            .setView(ScrollView(this).apply { addView(box) })
-            .setPositiveButton("打开控制台") { _, _ ->
-                var id = idInput.text.toString().trim()
-                var pw = pwInput.text.toString().trim()
-                val sep = id.indexOfAny(charArrayOf(':', '：'))
-                if (sep > 0) {
-                    val tail = id.substring(sep + 1).trim()
-                    id = id.substring(0, sep).trim()
-                    if (pw.isBlank()) pw = tail
-                }
-                when {
-                    id.isBlank() -> toast("请填写被控手机的设备码")
-                    pw.isBlank() -> toast("请填写被控手机的口令")
-                    else -> startActivity(RemoteConsoleActivity.intent(this, id, pw))
-                }
-            }
-            .setNegativeButton("取消", null)
-            .show()
-    }
-
-    /**
      * 远程控制设置：短信指令 + 云端指令。
      * 短信通道需要 RECEIVE_SMS / SEND_SMS 运行时权限；云端通道只依赖网络，
      * 开启后每 5 分钟轮询一次云端指令队列（Doze 下系统可能拉长到约 9 分钟）。
@@ -1400,12 +1351,7 @@ class MainActivity : Activity() {
         )
     }
 
-    private fun nextId(): Int {
-        val used = TimerStore.all(this).mapTo(HashSet()) { it.id }
-        var candidate = (System.currentTimeMillis() % 1_000_000).toInt()
-        while (candidate in used) candidate += 1
-        return candidate
-    }
+    private fun nextId(): Int = TimerStore.newId(this)
 
     private fun toast(text: String) {
         Toast.makeText(this, text, Toast.LENGTH_SHORT).show()

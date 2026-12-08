@@ -26,6 +26,14 @@ object TimerStore {
 
     fun find(context: Context, id: Int): TimerSpec? = all(context).firstOrNull { it.id == id }
 
+    /** 分配一个当前未占用的 id（界面新建和远程新增共用，避免撞号） */
+    fun newId(context: Context): Int {
+        val used = all(context).mapTo(HashSet()) { it.id }
+        var candidate = (System.currentTimeMillis() % 1_000_000).toInt()
+        while (candidate in used) candidate += 1
+        return candidate
+    }
+
     fun upsert(context: Context, spec: TimerSpec) {
         val list = all(context).filterNot { it.id == spec.id } + spec
         save(context, list)

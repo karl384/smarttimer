@@ -61,6 +61,13 @@
     background: #fffbeb; border: 1px solid #fde68a; color: #92400e;
     border-radius: 12px; padding: 10px 14px; font-size: 12px; line-height: 1.7; margin-bottom: 14px;
   }
+  .errbar {
+    display: none; background: #dc2626; color: #fff; border-radius: 12px;
+    padding: 10px 14px; font-size: 13px; font-weight: 600; line-height: 1.6; margin-bottom: 14px;
+  }
+  .addrow { display: flex; flex-wrap: wrap; gap: 8px; }
+  .addrow input, .addrow select { width: auto; flex: 1 1 130px; margin-bottom: 8px; font-size: 14px; }
+  .addrow button { height: 40px; }
 </style>
 </head>
 <body>
@@ -68,9 +75,11 @@
   <div class="sub" id="deviceLine">指令下发后，手机会在下一次轮询时执行（开启云端控制后每 5 分钟一次）。所有指令都带口令校验。</div>
 
   <div class="banner">
-    能力说明：<b>开关、删除、改时间、改重复、全部启用/停用</b> 均已支持，直接在下方点按钮即可。
-    <b>「远程新增定时」手机端暂不支持</b>（当前 App 未实现该指令），请在手机上手动新增；如需远程新增，需要升级 App。
+    能力说明：<b>新增、开关、删除、改时间、改重复、全部启用/停用</b> 均已支持，直接在下方点按钮即可。
+    远程新增的定时默认「准时触发 + 拉起钉钉 + 自动打卡关闭」，需要随机偏移或自动点击时，到手机上点开这条继续编辑。
   </div>
+
+  <div class="errbar" id="errbar"></div>
 
   <div class="card" id="deviceCard">
     <h2>被控设备码</h2>
@@ -95,6 +104,23 @@
     <input id="cmd" placeholder="自定义指令，如：定时器 时间 打卡 08:30">
     <button id="send">发送指令</button>
     <div class="note" id="pollHint"></div>
+  </div>
+
+  <div class="card">
+    <h2>远程新增定时</h2>
+    <div class="addrow">
+      <input id="newName" placeholder="名称，如 上班打卡">
+      <input id="newTime" placeholder="08:30" inputmode="numeric">
+      <select id="newRepeat">
+        <option value="仅一次">仅一次</option>
+        <option value="每天">每天</option>
+        <option value="工作日" selected>工作日</option>
+        <option value="周末">周末</option>
+        <option value="周一三五">周一三五</option>
+      </select>
+      <button id="addTimer">新增</button>
+    </div>
+    <div class="note">名称不要带空格。指令下发后由手机执行，结果看下方「最近指令与结果」；重名会被拒绝。</div>
   </div>
 
   <div class="card">
@@ -124,6 +150,27 @@
   const $ = id => document.getElementById(id)
   const pwKey = 'st_console_password'
   let currentTimers = []
+  let inputErrorShown = false
+
+  // 设备码 / 口令不对时，统一按「输入错误」处理：
+  // App 内嵌时把原因回传给原生，由原生重新弹出输入窗口提示；网页版就在本页顶部显示红条。
+  function clearInputError() {
+    inputErrorShown = false
+    const bar = $('errbar')
+    if (bar) { bar.style.display = 'none'; bar.textContent = '' }
+  }
+  function reportInputError(reason) {
+    if (inputErrorShown) return
+    inputErrorShown = true
+    if (window.__ST_ANDROID__) {
+      try { window.__ST_ANDROID__.onInputError(reason); return } catch (e) {}
+    }
+    const bar = $('errbar')
+    if (bar) {
+      bar.textContent = '输入错误：设备码或口令不正确，请检查后重新输入 · ' + reason
+      bar.style.display = 'block'
+    }
+  }
 
   // 支持 App 内嵌：window.__ST_PARAMS__ = { device, pw, embed }
   // 也支持网页 URL 参数：?device=<设备码>&pw=<口令>&embed=1
@@ -155,6 +202,7 @@
     DEVICE = v
     deviceInput.value = v
     localStorage.setItem('st_device', v)
+    clearInputError()
     renderDeviceLine()
     loadTimers()
     loadLogs()
@@ -171,6 +219,7 @@
   }
   $('password').addEventListener('change', e => {
     localStorage.setItem(pwKey, e.target.value.trim())
+    clearInputError()
   })
 
   let toastTimer
@@ -195,7 +244,7 @@
 
   async function sendCommand(text) {
     const pw = $('password').value.trim()
-    if (!pw) { toast('请先填写控制口令'); return }
+    if (!pw) { toast('请先填写控制口令'); reportInputError('控制口令为空'); return }
     try {
       await api('st_commands', {
         method: 'POST',
@@ -219,9 +268,28 @@
     c.addEventListener('click', () => sendCommand(c.dataset.cmd))
   })
 
+  // 远程新增：拼成「定时器 新增 名称 08:30 工作日」，由手机端解析并落库排期
+  $('addTimer').addEventListener('click', () => {
+    const name = $('newName').value.trim()
+    const time = $('newTime').value.trim()
+    const rule = $('newRepeat').value
+    if (!name) { toast('请填写定时名称'); return }
+    if (/[\s#,，、。]/.test(name)) { toast('名称不要带空格或标点'); return }
+    if (!/^\d{1,2}[:：.点时]\d{1,2}分?$/.test(time) && !/^\d{1,2}点半$/.test(time) && !/^\d{3,4}$/.test(time)) {
+      toast('时间格式如 08:30 / 8点半 / 0830'); return
+    }
+    sendCommand(`定时器 新增 ${name} ${time} ${rule}`)
+    $('newName').value = ''
+    $('newTime').value = ''
+  })
+
   async function loadTimers() {
     try {
       const rows = await api('st_state?select=*&device=eq.' + encodeURIComponent(DEVICE) + '&limit=1')
+      // App 内嵌时凭证由 App 注入，查不到该设备码就说明设备码填错（或手机没开云端控制）
+      if (EMBED && DEVICE !== 'main' && (!rows || rows.length === 0)) {
+        reportInputError('设备码查不到对应手机，可能填错，或该手机未开启云端控制 / 尚未上报')
+      }
       const data = rows && rows[0]
       const box = $('timers')
       const payload = data && data.payload
@@ -287,6 +355,11 @@
       if (!data || data.length === 0) {
         box.innerHTML = '<div class="empty">暂无记录。</div>'
         return
+      }
+      // 最新一条指令被手机以「口令不对」拒绝 → 按输入错误提醒
+      const latest = data[0]
+      if (latest && /口令|拒绝|未设置/.test(String(latest.result || ''))) {
+        reportInputError('控制口令不正确，手机已拒绝这条指令')
       }
       box.innerHTML = data.map(r => {
         const state = r.status === 'pending' ? '等待执行'

@@ -39,7 +39,7 @@ object AppUpdater {
 
     const val VERSION_URL = "https://smarttimer-console.pages.dev/version.json"
     private const val BACKUP_VERSION_URL =
-        "https://raw.githubusercontent.com/smarttimer-dev/smarttimer/main/version.json"
+        "https://raw.githubusercontent.com/karl384/smarttimer/main/smarttimer-console/version.json"
     private const val PREFS = "app_updater"
     private const val KEY_LAST_CHECK = "last_check_ms"
     private const val AUTO_CHECK_INTERVAL_MS = 24L * 60 * 60 * 1000

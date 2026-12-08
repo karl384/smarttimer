@@ -19,8 +19,8 @@ rm -rf dist
 mkdir -p dist
 cp console.html dist/index.html
 cp version.json dist/version.json
-# 在线更新用的 APK：优先用参数指定的路径，否则用上级目录里最新的 v1.9.6 签名包
-APK_SRC="${1:-../智能定时器_v1.9.6.apk}"
+# 在线更新用的 APK：优先用参数指定的路径，否则用上级目录里最新的 v1.9.7 签名包
+APK_SRC="${1:-../智能定时器_v1.9.7.apk}"
 if [ -f "$APK_SRC" ]; then
   cp "$APK_SRC" dist/app-release.apk
   echo "已打包 APK：$APK_SRC → dist/app-release.apk"

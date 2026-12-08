@@ -7,7 +7,7 @@ package com.smarttimer.exact
 object TimerVersion {
 
     /** 「智能定时器」App 版本号 */
-    const val APP_VERSION = "1.9.6"
+    const val APP_VERSION = "1.9.7"
 
     /** App 名称 */
     const val APP_NAME = "智能定时器"
@@ -27,8 +27,10 @@ object TimerVersion {
      * v1.9.5 修复进程被清理后云端轮询不再恢复的问题；
      *         远程控制设置里新增「立即轮询」按钮，方便下发后立即验证
      * v1.9.6 新增在线更新：每天自动检查 / 首页手动检查，下载 APK 后校验 SHA-256 并安装
+     * v1.9.7 记住被控设备码 + 口令（多台、一键连接，可管理/清除）；设备码或口令不对
+     *         统一在输入窗口提示「输入错误」并原地修改；新增远程「新增定时」指令
      */
-    const val MODULE_VERSION = "1.9.6"
+    const val MODULE_VERSION = "1.9.7"
 
     val display: String get() = "$APP_NAME v$APP_VERSION"
 
@@ -36,9 +38,10 @@ object TimerVersion {
     val releaseNote: String
         get() = """
             v$APP_VERSION 更新内容
-            · 新增在线更新：每天自动检查一次，也可在首页点「检查更新」
-            · 下载 APK 后校验 SHA-256，确认完整再提示安装，防止下载被篡改
-            · 修复后台被清理后云端指令收不到的问题（v1.9.5）
-            · 支持设备码 + 口令跨手机控制、内置控制台与短信通道
+            · 记住用过的「设备码 + 口令」，下次点「控制另一台手机」一键连接，可管理/清除
+            · 设备码或口令不对时，统一在输入窗口提示「输入错误」，原地修改不用重开
+            · 新增远程新增定时：定时器 新增 名称 08:30 工作日，控制台里也能直接点
+            · 控制台顶栏加「切换」，可随时换被控设备
+            · 保留在线更新（SHA-256 校验）与短信/云端双通道控制
         """.trimIndent()
 }

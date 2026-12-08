@@ -1,7 +1,23 @@
 package com.smarttimer.exact
 
 import android.content.Context
+import org.json.JSONArray
+import org.json.JSONObject
 import kotlin.random.Random
+
+/**
+ * 一台「被控手机」的凭证。控制端（App 首页「控制另一台手机」）会把用过的
+ * 设备码 + 口令记在本地，下次点开可一键连接，不必重复输入。
+ *
+ * 注意：口令以明文保存在 App 私有的 SharedPreferences 里（和本机自己的
+ * `password` 一样），只有本 App 能读；清除记录请用控制台里的「管理」。
+ */
+data class PeerDevice(
+    val id: String,
+    val password: String,
+    val alias: String = "",
+    val lastUsed: Long = 0L
+)
 
 /**
  * 远程控制（短信 + 云端）的配置，SharedPreferences 存储。
@@ -23,6 +39,8 @@ object RemoteSettings {
     private const val KEY_LAST_POLL = "last_poll_at"
     private const val KEY_LAST_RESULT = "last_poll_result"
     private const val KEY_DEVICE_ID = "cloud_device_id"
+    private const val KEY_PEER_DEVICES = "peer_devices"
+    private const val MAX_PEER_DEVICES = 12
 
     /** 设备码可用的字符（去掉了易混淆的 0/o/1/l） */
     private const val ID_ALPHABET = "abcdefghijkmnpqrstuvwxyz23456789"
@@ -91,6 +109,71 @@ object RemoteSettings {
             prefs(context).edit().putString(KEY_DEVICE_ID, cleaned).apply()
         }
         return deviceId(context)
+    }
+
+    // ---------------------------------------------------------------------
+    // 被控设备记忆：控制端（另一台手机）用过的「设备码 + 口令」本地留存。
+    // JSON 数组存在同一份 SharedPreferences 里，最多保留 MAX_PEER_DEVICES 台，
+    // 按最近使用时间倒序，超出时丢掉最久没用的那台。
+    // ---------------------------------------------------------------------
+
+    fun peerDevices(context: Context): List<PeerDevice> {
+        val raw = prefs(context).getString(KEY_PEER_DEVICES, null) ?: return emptyList()
+        return try {
+            val arr = JSONArray(raw)
+            (0 until arr.length()).mapNotNull { i ->
+                val o = arr.optJSONObject(i) ?: return@mapNotNull null
+                val id = o.optString("id").trim()
+                if (id.isBlank()) return@mapNotNull null
+                PeerDevice(
+                    id = id,
+                    password = o.optString("pw"),
+                    alias = o.optString("alias"),
+                    lastUsed = o.optLong("last", 0L)
+                )
+            }.sortedByDescending { it.lastUsed }
+        } catch (e: Exception) {
+            emptyList()
+        }
+    }
+
+    private fun savePeers(context: Context, list: List<PeerDevice>) {
+        val arr = JSONArray()
+        list.take(MAX_PEER_DEVICES).forEach {
+            arr.put(JSONObject().apply {
+                put("id", it.id)
+                put("pw", it.password)
+                put("alias", it.alias)
+                put("last", it.lastUsed)
+            })
+        }
+        prefs(context).edit().putString(KEY_PEER_DEVICES, arr.toString()).apply()
+    }
+
+    /** 保存（或更新）一台被控设备，并把它置顶为「最近使用」 */
+    fun rememberPeer(context: Context, id: String, password: String, alias: String = "") {
+        val cleanId = id.trim().lowercase()
+        if (cleanId.isBlank()) return
+        val list = peerDevices(context).filterNot { it.id.equals(cleanId, true) }.toMutableList()
+        list.add(0, PeerDevice(cleanId, password, alias.trim(), System.currentTimeMillis()))
+        savePeers(context, list)
+    }
+
+    /** 只是点了一下已有记录：刷新最近使用时间，不改口令 */
+    fun touchPeer(context: Context, id: String) {
+        val list = peerDevices(context).toMutableList()
+        val idx = list.indexOfFirst { it.id.equals(id, true) }
+        if (idx < 0) return
+        list[idx] = list[idx].copy(lastUsed = System.currentTimeMillis())
+        savePeers(context, list.sortedByDescending { it.lastUsed })
+    }
+
+    fun forgetPeer(context: Context, id: String) {
+        savePeers(context, peerDevices(context).filterNot { it.id.equals(id, true) })
+    }
+
+    fun clearPeers(context: Context) {
+        prefs(context).edit().remove(KEY_PEER_DEVICES).apply()
     }
 
     fun markPolled(context: Context, now: Long, result: String) {

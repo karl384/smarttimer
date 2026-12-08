@@ -12,6 +12,7 @@ package com.smarttimer.exact
  *   定时器 删除 <名称>
  *   定时器 时间 <名称> 08:30
  *   定时器 重复 <名称> 每天|工作日|周末|仅一次|周一三五
+ *   定时器 新增 <名称> 08:30 [每天|工作日|周末|仅一次|周一三五]（重复规则可省略，默认仅一次）
  *   定时器 全部启用
  *   定时器 全部停用
  *
@@ -22,12 +23,12 @@ package com.smarttimer.exact
 object RemoteCommandParser {
 
     enum class Kind {
-        STATUS, HELP, ENABLE, DISABLE, DELETE, SET_TIME, SET_REPEAT, ENABLE_ALL, DISABLE_ALL
+        STATUS, HELP, ENABLE, DISABLE, DELETE, SET_TIME, SET_REPEAT, ADD, ENABLE_ALL, DISABLE_ALL
     }
 
     data class Command(
         val kind: Kind,
-        /** 目标定时名称（ENABLE/DISABLE/DELETE/SET_TIME/SET_REPEAT） */
+        /** 目标定时名称（ENABLE/DISABLE/DELETE/SET_TIME/SET_REPEAT/ADD） */
         val target: String? = null,
         /** SET_TIME 的小时/分钟 */
         val hour: Int = -1,
@@ -79,10 +80,26 @@ object RemoteCommandParser {
                     ?: throw ParseException("缺少重复规则，格式：重复 $name 工作日")
                 val rule = parseRepeat(ruleToken)
                     ?: throw ParseException("认不出「$ruleToken」，可用：每天 / 工作日 / 周末 / 仅一次 / 周一三五")
-                Command(Kind.SET_REPEAT, target = name, repeat = rule, raw = body)
+                Command(Kind.SET_REPEAT, target = name, repeat = rule.copy(hour = -1, minute = -1), raw = body)
+            }
+            "新增", "添加", "新加", "增加" -> {
+                val name = tokens.getOrNull(1)
+                    ?: throw ParseException("格式：新增 <名称> 08:30 工作日（名称不要带空格）")
+                val timeToken = tokens.getOrNull(2)
+                    ?: throw ParseException("缺少时间，格式：新增 $name 08:30 工作日")
+                val (h, m) = parseTime(timeToken)
+                val ruleToken = tokens.getOrNull(3)
+                val rule = if (ruleToken == null) {
+                    RepeatRule(RepeatMode.ONCE, 0, h, m)
+                } else {
+                    (parseRepeat(ruleToken)
+                        ?: throw ParseException("认不出「$ruleToken」，可用：每天 / 工作日 / 周末 / 仅一次 / 周一三五"))
+                        .copy(hour = h, minute = m)
+                }
+                Command(Kind.ADD, target = name, hour = h, minute = m, repeat = rule, raw = body)
             }
             else -> throw ParseException(
-                "认不出指令「$head」，可用：状态 / 帮助 / 启用 / 停用 / 删除 / 时间 / 重复 / 全部启用 / 全部停用"
+                "认不出指令「$head」，可用：状态 / 帮助 / 启用 / 停用 / 删除 / 新增 / 时间 / 重复 / 全部启用 / 全部停用"
             )
         }
     }

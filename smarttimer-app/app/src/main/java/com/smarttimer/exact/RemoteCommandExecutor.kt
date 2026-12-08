@@ -24,6 +24,7 @@ object RemoteCommandExecutor {
             RemoteCommandParser.Kind.DELETE -> delete(context, command.target!!)
             RemoteCommandParser.Kind.SET_TIME -> setTime(context, command)
             RemoteCommandParser.Kind.SET_REPEAT -> setRepeat(context, command)
+            RemoteCommandParser.Kind.ADD -> add(context, command)
         }
     } catch (t: Throwable) {
         "执行失败：${t.message ?: t.javaClass.simpleName}"
@@ -57,6 +58,7 @@ object RemoteCommandExecutor {
         append("定时器 删除 名称\n")
         append("定时器 时间 名称 08:30\n")
         append("定时器 重复 名称 工作日|每天|周末|周一三五\n")
+        append("定时器 新增 名称 08:30 [工作日|每天|周末|仅一次]（名称不带空格）\n")
         append("定时器 全部启用 / 全部停用")
     }
 
@@ -225,6 +227,51 @@ object RemoteCommandExecutor {
             set(Calendar.MILLISECOND, 0)
             if (timeInMillis <= System.currentTimeMillis()) add(Calendar.DAY_OF_YEAR, 1)
         }.timeInMillis
+    }
+
+    // ---------------- 远程新增 ----------------
+
+    /**
+     * 新建一条定时：默认准时触发、拉起钉钉、自动打卡关闭（自动点击属于敏感能力，
+     * 不允许远程打开），其余细节用户可以在手机上点条目继续编辑。
+     */
+    private fun add(context: Context, command: RemoteCommandParser.Command): String {
+        val name = command.target?.trim().orEmpty()
+        if (name.isBlank()) return "新增失败：名称不能为空"
+        if (name.length > 40) return "新增失败：名称太长（最多 40 字）"
+        // 同名会让「启用 打卡」这类指令匹配到多条，直接拒绝，提示改用改时间/改重复
+        if (TimerStore.all(context).any { it.label == name }) {
+            return "已存在名为「$name」的定时，请换个名称；要改它请用「定时器 时间 $name 08:30」"
+        }
+
+        val now = System.currentTimeMillis()
+        val rule = command.repeat!!.copy(hour = command.hour, minute = command.minute)
+        val base = (if (rule.isRepeating) {
+            rule.nextTriggerAfter(now)
+        } else {
+            nextOnceAt(context, command.hour, command.minute)
+        }) ?: return "新增失败：算不出下次触发时间，请检查时间与重复规则"
+
+        val draft = TimerSpec(
+            id = TimerStore.newId(context),
+            label = name,
+            triggerAtMillis = base,
+            launchApp = true,
+            autoOpenSeconds = 3,
+            repeat = rule,
+            baseAtMillis = base,
+            jitter = JitterRule(),           // 默认准时，不带随机提前/延后
+            launchPackage = AppLauncher.DINGTALK_PACKAGE,
+            launchLabel = AppLauncher.DINGTALK_LABEL,
+            punch = PunchRule.OFF,           // 远程不开启自动打卡
+            enabled = true
+        )
+        val spec = draft.withNextOccurrence(now)
+            ?: return "新增失败：时间太近，请把时间往后调"
+        TimerStore.upsert(context, spec)
+        ExactAlarmScheduler.schedule(context, spec)
+        return "已新增「$name」：${rule.label()} ${hm(command.hour, command.minute)}，" +
+            "下次 ${fmt(spec.triggerAtMillis, "MM-dd HH:mm")}；默认准时触发、拉起钉钉，自动打卡保持关闭"
     }
 
     // ---------------- 工具 ----------------
