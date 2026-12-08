@@ -2,7 +2,7 @@
 
 一个 Android 精准定时工具：到点用系统闹钟级别的精度把你需要的 App 拉到最前面，可配合自动点击完成打卡，并支持短信 / 云端双通道远程控制。
 
-> 当前版本 **v1.9.5**（`com.smarttimer.exact`，minSdk 24 / targetSdk 34）
+> 当前版本 **v1.9.6**（`com.smarttimer.exact`，minSdk 24 / targetSdk 34）
 
 ## 功能
 
@@ -17,8 +17,28 @@
 | 自动打卡 | 拉起应用后按校准坐标点击目标按钮，截图比对确认结果。**默认关闭**，需在设置里显式开启 |
 | 远程控制 | 短信指令 + 云端指令（Supabase），支持状态 / 启用 / 停用 / 删除 / 改时间 / 改重复 / 全部启用 / 全部停用 |
 | 内置控制台 | App 内 WebView 直接打开控制台，凭「设备码 + 口令」控制本机或另一台手机 |
+| 在线更新 | 每天自动检查一次，也可在首页点「检查更新」；下载 APK 后校验 SHA-256 再引导安装 |
 
 > 注：远程「新增定时」目前未实现，`RemoteCommandParser` 中没有对应指令，需在手机上手动添加。
+
+## 在线更新
+
+`AppUpdater.kt` 从 `https://smarttimer-console.pages.dev/version.json`（GitHub raw 备用）读取版本清单：
+
+```json
+{
+  "versionCode": 197,
+  "versionName": "1.9.6",
+  "apkUrl": "https://smarttimer-console.pages.dev/app-release.apk",
+  "sha256": "APK 的 SHA-256，填写后强制校验",
+  "notes": "更新说明"
+}
+```
+
+- 自动检查每天一次，手动检查随时可用；可在弹窗里「忽略此版本」
+- 下载到 `getExternalFilesDir(Download/update)`，校验 SHA-256 通过才安装，防止下载被篡改
+- 通过 `FileProvider` 暴露 `content://` URI 给系统安装器；Android 8+ 需用户允许「安装未知应用」
+- 发布新版本流程：改 `build.gradle.kts` 版本号与 `TimerVersion.kt` → 编译签名 → 更新 `smarttimer-console/version.json` 的 `versionCode` / `versionName` / `sha256` → 运行 `./deploy.sh <新APK路径>`
 
 ## 目录结构
 
