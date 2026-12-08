@@ -138,6 +138,8 @@ class MainActivity : Activity() {
     override fun onResume() {
         super.onResume()
         refresh()
+        // 在线更新：每天自动检查一次，发现新版本弹窗提示（手动入口在首页）
+        AppUpdater.checkAuto(this)
     }
 
     private val ticker = object : Runnable {
@@ -301,6 +303,16 @@ class MainActivity : Activity() {
             setOnClickListener { testPunch() }
         }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
         root.addView(punchRow)
+
+        // 在线更新：手动检查（自动检查在 onResume 每天一次）
+        root.addView(Button(this).apply {
+            text = "检查更新"
+            isAllCaps = false
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
+            setOnClickListener { AppUpdater.check(this@MainActivity, manual = true) }
+        }, LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
+        ).apply { topMargin = dp(4) })
 
         // 校准：钉钉考勤页是 H5，按钮位置只能靠截图 + 手点一次记住
         calibButton = Button(this).apply {

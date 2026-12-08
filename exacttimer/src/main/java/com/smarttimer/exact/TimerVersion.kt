@@ -7,7 +7,7 @@ package com.smarttimer.exact
 object TimerVersion {
 
     /** 「智能定时器」App 版本号 */
-    const val APP_VERSION = "1.9.5"
+    const val APP_VERSION = "1.9.6"
 
     /** App 名称 */
     const val APP_NAME = "智能定时器"
@@ -26,8 +26,9 @@ object TimerVersion {
      *         输入「设备码 + 口令」即可远程控制本机
      * v1.9.5 修复进程被清理后云端轮询不再恢复的问题；
      *         远程控制设置里新增「立即轮询」按钮，方便下发后立即验证
+     * v1.9.6 新增在线更新：每天自动检查 / 首页手动检查，下载 APK 后校验 SHA-256 并安装
      */
-    const val MODULE_VERSION = "1.9.5"
+    const val MODULE_VERSION = "1.9.6"
 
     val display: String get() = "$APP_NAME v$APP_VERSION"
 
@@ -35,8 +36,9 @@ object TimerVersion {
     val releaseNote: String
         get() = """
             v$APP_VERSION 更新内容
-            · 修复后台被清理后云端指令收不到的问题：打开 App 即自动恢复轮询
-            · 远程控制设置里新增「立即轮询」按钮，下发指令后可直接验证
-            · 仍支持设备码 + 口令跨手机控制、内置控制台与短信通道
+            · 新增在线更新：每天自动检查一次，也可在首页点「检查更新」
+            · 下载 APK 后校验 SHA-256，确认完整再提示安装，防止下载被篡改
+            · 修复后台被清理后云端指令收不到的问题（v1.9.5）
+            · 支持设备码 + 口令跨手机控制、内置控制台与短信通道
         """.trimIndent()
 }
