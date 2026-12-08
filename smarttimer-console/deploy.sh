@@ -19,6 +19,11 @@ rm -rf dist
 mkdir -p dist
 cp console.html dist/index.html
 cp version.json dist/version.json
+# 版本清单绝不能走 CDN 缓存：否则新 APK 上线后旧清单里的旧哈希会让 App 校验失败
+cat > dist/_headers <<'HEADERS'
+/version.json
+  Cache-Control: no-store, must-revalidate
+HEADERS
 # 在线更新用的 APK：优先用参数指定的路径，否则用上级目录里最新的 v1.9.7 签名包
 APK_SRC="${1:-../智能定时器_v1.9.7.apk}"
 if [ -f "$APK_SRC" ]; then

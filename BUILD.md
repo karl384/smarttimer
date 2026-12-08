@@ -631,8 +631,12 @@ Edge 浏览器打开 Supabase 控制台，助手接管页面全程操作。
 
 ### 版本与产物
 - versionCode **198** / versionName **1.9.7**，`TimerVersion.kt` 与 releaseNote 同步
-- `智能定时器_v1.9.7.apk`：1,722,821 字节，
-  SHA-256 `ebea93f7153570d014795ec70672b132fbeacf590a762d94a060b20ec447b61b`
+- `智能定时器_v1.9.7.apk`：1,722,793 字节，
+  SHA-256 `bd333f72416803094d6d8b8337c63f8bcded45ee7e69ecdca1087b3b6f86727f`
+- 返工一次：控制台首次会把历史里那条「口令不对」的旧日志当新错误再弹一次窗口；
+  改为用 `baselineLogId` 只对**本次连接之后新产生**的指令报口令错误，
+  并在 `showInputError` 里挡掉 `isFinishing / isDestroyed`（结果迟到时不再弹窗）。
+  重新编译、重新部署 Pages、替换 Release 附件后哈希以本行为准
 - `aapt dump badging` 确认 198 / 1.9.7；`apksigner verify` 证书与 v1.9.6 一致（可直接覆盖安装）
 - `gradle assembleRelease` 编译通过，仅 AppUpdater 一条 `versionCode` 弃用警告
 
@@ -642,3 +646,6 @@ Edge 浏览器打开 Supabase 控制台，助手接管页面全程操作。
 - 仓库 https://github.com/karl384/smarttimer 已公开，Release v1.9.6 已发布
 - v1.9.7 已发布 Release（198 / 1.9.7）；Cloudflare Pages 的 `version.json` / `index.html` /
   `app-release.apk` 已同步部署，线上 APK 与本地 SHA-256 一致，已装设备可在线升级
+- 线上 `version.json` 会被 CDN 缓存（旧哈希会让新 APK 校验失败）→ `deploy.sh` 生成
+  `dist/_headers` 给 `/version.json` 加 `Cache-Control: no-store, must-revalidate`；
+  实测无参数请求连续 3 次都返回最新哈希，响应头带 no-store

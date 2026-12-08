@@ -151,6 +151,9 @@
   const pwKey = 'st_console_password'
   let currentTimers = []
   let inputErrorShown = false
+  // 页面加载时记下已有的最大指令 id：只对新产生的指令报「口令不对」，
+  // 避免重连时把历史里那条失败日志又当成新错误弹一次窗口
+  let baselineLogId = null
 
   // 设备码 / 口令不对时，统一按「输入错误」处理：
   // App 内嵌时把原因回传给原生，由原生重新弹出输入窗口提示；网页版就在本页顶部显示红条。
@@ -352,13 +355,15 @@
       const data = await api('st_commands?select=id,cmd_text,status,result,source,created_at,executed_at&device=eq.' +
         encodeURIComponent(DEVICE) + '&order=id.desc&limit=15')
       const box = $('logs')
+      if (baselineLogId === null) baselineLogId = Number(data && data[0] && data[0].id) || 0
       if (!data || data.length === 0) {
         box.innerHTML = '<div class="empty">暂无记录。</div>'
         return
       }
       // 最新一条指令被手机以「口令不对」拒绝 → 按输入错误提醒
       const latest = data[0]
-      if (latest && /口令|拒绝|未设置/.test(String(latest.result || ''))) {
+      if (latest && Number(latest.id) > baselineLogId &&
+          /口令|拒绝|未设置/.test(String(latest.result || ''))) {
         reportInputError('控制口令不正确，手机已拒绝这条指令')
       }
       box.innerHTML = data.map(r => {

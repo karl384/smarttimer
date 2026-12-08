@@ -156,6 +156,8 @@ class RemoteConsoleActivity : Activity() {
      * 统一在输入窗口里提示「输入错误」，并预填刚才的凭证方便原地修改。
      */
     private fun showInputError(reason: String) {
+        // 结果可能迟到：页面已经关掉时别再弹窗
+        if (isFinishing || isDestroyed) return
         RemotePeerDialogs.showAddDialog(
             activity = this,
             preset = PeerDevice(currentDevice, currentPw),
