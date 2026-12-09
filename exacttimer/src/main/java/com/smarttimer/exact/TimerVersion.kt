@@ -7,7 +7,7 @@ package com.smarttimer.exact
 object TimerVersion {
 
     /** 「智能定时器」App 版本号 */
-    const val APP_VERSION = "1.9.9"
+    const val APP_VERSION = "1.9.10"
 
     /** App 名称 */
     const val APP_NAME = "智能定时器"
@@ -33,8 +33,9 @@ object TimerVersion {
      *         按 #编号 精确操作同名定时；远程新增补齐任意 App / 触发精度 / 是否自动打开
      * v1.9.9 修复已记住设备列表在部分国产 ROM 上不显示；控制台凭证就绪后主动拉取
      *         被控手机应用列表并改为下拉选择；新增「定时器 应用列表」指令
+     * v1.9.10 修复远程新增「打开应用」下拉被定时刷新反复重建、无法选择的问题
      */
-    const val MODULE_VERSION = "1.9.9"
+    const val MODULE_VERSION = "1.9.10"
 
     val display: String get() = "$APP_NAME v$APP_VERSION"
 
@@ -42,9 +43,9 @@ object TimerVersion {
     val releaseNote: String
         get() = """
             v$APP_VERSION 更新内容
-            · 修复「控制另一台手机」已记住的设备列表在部分国产 ROM 上不显示的问题
-            · 远程新增的应用改为自动拉取被控手机应用列表、直接下拉选择，无需手填包名
-            · 新增「定时器 应用列表」指令；保留实时执行、#编号 精确操作
+            · 修复远程新增「打开应用」下拉被定时刷新反复重建、无法选择的问题
+            · 应用列表只在内容变化、且你没在操作下拉时更新，选择过程不会再被打断
+            · 保留实时执行、#编号 精确操作、任意 App / 触发精度 / 是否自动打开
             · 保留设备记忆、输入错误提示、在线更新（SHA-256 校验）与短信/云端双通道
         """.trimIndent()
 }

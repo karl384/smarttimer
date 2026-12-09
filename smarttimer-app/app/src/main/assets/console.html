@@ -231,6 +231,8 @@
     localStorage.setItem('st_device', v)
     clearInputError()
     appsLoaded = false
+    appsRequestedFor = ''
+    appsSignature = ''
     renderDeviceLine()
     loadTimers()
     loadLogs()
@@ -250,6 +252,8 @@
     localStorage.setItem(pwKey, e.target.value.trim())
     clearInputError()
     appsLoaded = false
+    appsRequestedFor = ''
+    appsSignature = ''
     requestApps(true)
   })
 
@@ -318,18 +322,52 @@
   // 被控手机上报的已安装应用，填进「打开应用」下拉（值用包名，避免中文名带空格）
   let appsLoaded = false
   let appsRequestedFor = ''
-  function fillApps(list) {
-    const arr = Array.isArray(list) ? list : []
-    if (!arr.length) return
+  let appsSignature = ''          // 上次已填充列表的指纹（按包名），内容不变就不再重建 <select>
+  let appsSelectOpen = false      // 用户正在展开/操作应用下拉
+  let pendingApps = null          // 用户操作结束后要补填的最新列表
+
+  function appsSigOf(arr) {
+    return arr.map(a => String(a.pkg || '')).sort().join('|')
+  }
+
+  function applyApps(sorted, sig) {
     const sel = $('newApp')
     const keep = sel.value
-    const sorted = arr.slice().sort((a, b) => String(a.label || '').localeCompare(String(b.label || ''), 'zh-CN'))
     sel.innerHTML = '<option value="">打开应用：钉钉（默认）</option>' +
       sorted.map(a => `<option value="${esc(a.pkg)}">${esc(a.label || a.pkg)}</option>`).join('')
     if (keep) sel.value = keep
+    appsSignature = sig
     appsLoaded = true
     $('appStatus').textContent = '已从被控手机获取 ' + sorted.length + ' 个应用，直接下拉选择即可。'
   }
+
+  // 只在列表内容真正变化、且用户没在操作时才重建下拉。
+  // 之前 5s/15s 定时刷新每次都重写 innerHTML，会把用户正在点开的应用下拉直接关掉，根本没法选。
+  function fillApps(list) {
+    const arr = Array.isArray(list) ? list : []
+    if (!arr.length) return
+    const sorted = arr.slice().sort((a, b) => String(a.label || '').localeCompare(String(b.label || ''), 'zh-CN'))
+    const sig = appsSigOf(sorted)
+    if (appsLoaded && sig === appsSignature) return   // 内容没变 → 完全不碰 DOM
+    if (appsSelectOpen) { pendingApps = sorted; return } // 用户正在选 → 等他选完再补
+    applyApps(sorted, sig)
+  }
+
+  // 用户一开始操作下拉就冻结自动刷新，选完（blur/change）再把最新列表补上，
+  // 这样选择动作绝不会被定时刷新打断。
+  const appSel = $('newApp')
+  ;['mousedown', 'touchstart', 'focus'].forEach(ev =>
+    appSel.addEventListener(ev, () => { appsSelectOpen = true }, { passive: true }))
+  function endAppInteraction() {
+    appsSelectOpen = false
+    if (pendingApps) {
+      const p = pendingApps
+      pendingApps = null
+      applyApps(p, appsSigOf(p))
+    }
+  }
+  appSel.addEventListener('blur', endAppInteraction)
+  appSel.addEventListener('change', endAppInteraction)
 
   // 凭证就绪后主动向被控手机请求应用列表：
   // 下发一条「定时器 应用列表」指令，手机执行后把 JSON 回执写进 st_commands.result，
@@ -347,6 +385,7 @@
   }
   $('refreshApps').addEventListener('click', () => {
     appsLoaded = false
+    appsSignature = ''
     requestApps(true)
   })
 
@@ -459,6 +498,8 @@
           /口令|拒绝|未设置/.test(String(latest.result || ''))) {
         reportInputError('控制口令不正确，手机已拒绝这条指令')
       }
+      // 一次刷新里可能有多条 APPS 回执，只解析最新那条即可，避免重复调用 fillApps
+      let appsFilledThisRound = false
       box.innerHTML = data.map(r => {
         const state = r.status === 'pending' ? '等待执行'
           : r.status === 'done' ? '<span class="ok">已完成</span>'
@@ -467,10 +508,13 @@
         // 应用列表回执：APPS|<json>|<可读文本>。解析 JSON 填下拉，日志只显示可读部分。
         if (result.startsWith('APPS|')) {
           const parts = result.split('|')
-          try {
-            const json = JSON.parse(parts[1])
-            if (Array.isArray(json) && json.length) fillApps(json)
-          } catch (e) {}
+          if (!appsFilledThisRound) {
+            appsFilledThisRound = true
+            try {
+              const json = JSON.parse(parts[1])
+              if (Array.isArray(json) && json.length) fillApps(json)
+            } catch (e) {}
+          }
           result = parts[2] || '已返回应用列表'
         }
         const rejected = /口令|拒绝|未设置/.test(result)

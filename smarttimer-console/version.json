@@ -1,7 +1,7 @@
 {
-  "versionCode": 200,
-  "versionName": "1.9.9",
+  "versionCode": 201,
+  "versionName": "1.9.10",
   "apkUrl": "https://smarttimer-console.pages.dev/app-release.apk",
-  "sha256": "7a9dcc91b14231ba9182b1ecb64388077366245b88ac1d2eb11bd8a7635aca8e",
-  "notes": "修复已记住设备列表在部分国产 ROM 上不显示；远程新增改为自动拉取被控手机应用列表并直接下拉选择，无需手填包名。"
+  "sha256": "749c17fea913f478ffb03ca366e6b51462ee40ce4feeb3ccd14d82d6abdc931f",
+  "notes": "修复远程新增「打开应用」下拉被定时刷新反复重建、无法选择的问题；应用列表只在内容变化且你没在操作下拉时更新。"
 }

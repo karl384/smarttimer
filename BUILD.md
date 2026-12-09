@@ -744,3 +744,28 @@ Edge 浏览器打开 Supabase 控制台，助手接管页面全程操作。
   aapt 确认 200/1.9.9，apksigner 证书与旧版一致，可覆盖安装。
 - `assets/console.html` 与 `smarttimer-console/console.html` 同步；JS 语法 `node --check` 通过。
 - 依赖不变（okhttp 4.12.0）；`gradle assembleRelease` 编译通过。
+
+---
+
+## v1.9.10：修复应用下拉被定时刷新反复重建、无法选择（2026-12-09）
+
+### 起因
+用户反馈：远程新增里「打开应用」下拉在选择时反复刷新，页面不断重置，根本选不中。
+根因：`console.html` 的 `fillApps()` 被 `loadLogs()`（5 秒）和 `loadTimers()`（15 秒）
+无条件调用，每次都重写 `sel.innerHTML` 重建整个 `<select>`，直接把正在展开的下拉关掉；
+日志里有多条 APPS 回执时一次刷新还会重建多次。
+
+### 修复（console.html；网页版与 App 内置副本同步）
+- `fillApps()` 加内容指纹（按包名排序拼接）：列表没变化就完全不碰 DOM，直接返回。
+- 加用户交互保护：`mousedown/touchstart/focus` 时置 `appsSelectOpen=true`，期间不重建下拉，
+  最新列表暂存 `pendingApps`，`blur/change` 后再补填 —— 选择动作绝不被定时刷新打断。
+- 抽出 `applyApps()` 负责真正重建；`loadLogs()` 一次刷新只解析最新那条 APPS 回执。
+- 切换设备 / 改口令 / 点「刷新应用列表」时重置指纹，仍能重新拉取。
+- JS `new Function()` 语法校验通过。
+
+### 产物
+- versionCode **201** / versionName **1.9.10**；`智能定时器_v1.9.10.apk` 2,144,224 字节，
+  SHA-256 `749c17fea913f478ffb03ca366e6b51462ee40ce4feeb3ccd14d82d6abdc931f`；
+  aapt 确认 201/1.9.10，`gradle assembleRelease` 编译通过，签名证书不变可覆盖安装。
+- `smarttimer-console/version.json`、`deploy.sh` 默认 APK 路径、README 版本号同步；
+  镜像工程 `TimerVersion.kt` 同步。

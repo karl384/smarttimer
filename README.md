@@ -2,7 +2,7 @@
 
 一个 Android 精准定时工具：到点用系统闹钟级别的精度把你需要的 App 拉到最前面，可配合自动点击完成打卡，并支持短信 / 云端双通道远程控制。
 
-> 当前版本 **v1.9.9**（`com.smarttimer.exact`，minSdk 24 / targetSdk 34，versionCode 200）
+> 当前版本 **v1.9.10**（`com.smarttimer.exact`，minSdk 24 / targetSdk 34，versionCode 201）
 
 ## 下载
 
@@ -39,8 +39,8 @@
 
 ```json
 {
-  "versionCode": 200,
-  "versionName": "1.9.9",
+  "versionCode": 201,
+  "versionName": "1.9.10",
   "apkUrl": "https://smarttimer-console.pages.dev/app-release.apk",
   "sha256": "APK 的 SHA-256，填写后强制校验",
   "notes": "更新说明"
@@ -114,7 +114,7 @@ keyPassword=***
 
 ### 使用方式
 
-1. 被控手机：升级到 v1.9.9 并开启「云端指令控制」→ 首页「远程控制台」卡片查看设备码，设置口令。
+1. 被控手机：升级到 v1.9.10 并开启「云端指令控制」→ 首页「远程控制台」卡片查看设备码，设置口令。
    开启后会出现一个「远程控制」常驻通知，说明实时通道在线；这是即时执行的前提。
 2. 控制端：
    - 另一台装同款 App → 「控制另一台手机」→ 首次填设备码 + 口令（可写备注、勾选「记住」）；
