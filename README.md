@@ -2,7 +2,7 @@
 
 一个 Android 精准定时工具：到点用系统闹钟级别的精度把你需要的 App 拉到最前面，可配合自动点击完成打卡，并支持短信 / 云端双通道远程控制。
 
-> 当前版本 **v1.9.11**（`com.smarttimer.exact`，minSdk 24 / targetSdk 34，versionCode 202）
+> 当前版本 **v1.9.12**（`com.smarttimer.exact`，minSdk 24 / targetSdk 34，versionCode 203）
 
 ## 下载
 
@@ -39,8 +39,8 @@
 
 ```json
 {
-  "versionCode": 202,
-  "versionName": "1.9.11",
+  "versionCode": 203,
+  "versionName": "1.9.12",
   "apkUrl": "https://smarttimer-console.pages.dev/app-release.apk",
   "sha256": "APK 的 SHA-256，填写后强制校验",
   "notes": "更新说明"

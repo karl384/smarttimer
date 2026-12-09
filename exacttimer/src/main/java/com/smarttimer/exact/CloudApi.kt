@@ -41,8 +41,11 @@ object CloudApi {
 
     /** 拉取待执行指令（最老的在前）；只取本机设备码对应的那一条队列 */
     fun fetchPendingCommands(context: Context, limit: Int = 10): JSONArray {
+        // 必须显式 select：加固后 passwd 列对 anon 撤权，SELECT * 会触碰 passwd 报 42501，
+        // 导致被控端完全拉不到指令。只选 HMAC 验签所需的列。
         val url = "${CloudConfig.DB_BASE}/st_commands" +
-            "?device=eq.${encode(RemoteSettings.deviceId(context))}" +
+            "?select=id,device,cmd_text,sig,ts,nonce,source,status,created_at" +
+            "&device=eq.${encode(RemoteSettings.deviceId(context))}" +
             "&status=eq.pending&order=id.asc&limit=$limit"
         val conn = open("GET", url)
         return try {
@@ -68,7 +71,9 @@ object CloudApi {
         try {
             conn.doOutput = true
             conn.setRequestProperty("Content-Type", "application/json")
-            conn.setRequestProperty("Prefer", "return=representation")
+            // 不要求 return=representation：加固后 passwd 列对 anon 撤权，
+            // PostgREST 回写整行会触碰 passwd 并报 42501，导致执行结果回写失败。
+            // PATCH 无返回体即可（HTTP 204），客户端本就不读取回写内容。
             conn.outputStream.use { it.write(payload.toString().toByteArray()) }
             val code = conn.responseCode
             if (code !in 200..299) {
