@@ -25,7 +25,7 @@ cat > dist/_headers <<'HEADERS'
   Cache-Control: no-store, must-revalidate
 HEADERS
 # 在线更新用的 APK：优先用参数指定的路径，否则用上级目录里最新的 v1.9.8 签名包
-APK_SRC="${1:-../智能定时器_v1.9.8.apk}"
+APK_SRC="${1:-../智能定时器_v1.9.9.apk}"
 if [ -f "$APK_SRC" ]; then
   cp "$APK_SRC" dist/app-release.apk
   echo "已打包 APK：$APK_SRC → dist/app-release.apk"

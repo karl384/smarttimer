@@ -6,6 +6,7 @@ package com.smarttimer.exact
  * 指令以「定时器」开头，分隔符支持空格、#、逗号、顿号：
  *
  *   定时器 状态
+ *   定时器 应用列表        （返回被控手机上可启动的应用，供控制台下拉选择）
  *   定时器 帮助
  *   定时器 启用 <名称或编号>
  *   定时器 停用 <名称或编号>
@@ -29,7 +30,7 @@ package com.smarttimer.exact
 object RemoteCommandParser {
 
     enum class Kind {
-        STATUS, HELP, ENABLE, DISABLE, DELETE, SET_TIME, SET_REPEAT, ADD, ENABLE_ALL, DISABLE_ALL
+        STATUS, APPS, HELP, ENABLE, DISABLE, DELETE, SET_TIME, SET_REPEAT, ADD, ENABLE_ALL, DISABLE_ALL
     }
 
     data class Command(
@@ -96,6 +97,7 @@ object RemoteCommandParser {
 
         return when (val head = tokens[0]) {
             "状态", "列表", "查看" -> Command(Kind.STATUS, raw = body)
+            "应用列表", "应用", "应用清单", "apps" -> Command(Kind.APPS, raw = body)
             "帮助", "说明", "指令" -> Command(Kind.HELP, raw = body)
             "全部启用", "全开" -> Command(Kind.ENABLE_ALL, raw = body)
             "全部停用", "全关", "全部关闭" -> Command(Kind.DISABLE_ALL, raw = body)
@@ -162,7 +164,7 @@ object RemoteCommandParser {
                 )
             }
             else -> throw ParseException(
-                "认不出指令「$head」，可用：状态 / 帮助 / 启用 / 停用 / 删除 / 新增 / 时间 / 重复 / 全部启用 / 全部停用"
+                "认不出指令「$head」，可用：状态 / 应用列表 / 帮助 / 启用 / 停用 / 删除 / 新增 / 时间 / 重复 / 全部启用 / 全部停用"
             )
         }
     }

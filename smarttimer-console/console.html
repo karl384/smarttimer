@@ -68,6 +68,9 @@
   .addrow { display: flex; flex-wrap: wrap; gap: 8px; }
   .addrow input, .addrow select { width: auto; flex: 1 1 130px; margin-bottom: 8px; font-size: 14px; }
   .addrow button { height: 40px; }
+  .app-line { display: flex; align-items: center; gap: 10px; margin-top: 2px; }
+  .app-status { flex: 1; font-size: 12px; color: #6b7280; line-height: 1.5; }
+  .app-line button { padding: 6px 12px; font-size: 12px; white-space: nowrap; }
   .tid {
     display: inline-block; margin-right: 6px; padding: 1px 6px; border-radius: 6px;
     background: #eef2ff; color: #4338ca; font-size: 11px; font-weight: 600; vertical-align: middle;
@@ -124,8 +127,7 @@
         <option value="周末">周末</option>
         <option value="周一三五">周一三五</option>
       </select>
-      <select id="newApp"><option value="">打开应用：钉钉（默认）</option></select>
-      <input id="newAppManual" placeholder="或填包名 / 应用名">
+      <select id="newApp"><option value="">加载应用列表…</option></select>
       <select id="newJitter">
         <option value="准时">准时触发</option>
         <option value="提前">提前 5 分钟内随机</option>
@@ -137,7 +139,11 @@
       </select>
       <button id="addTimer">新增</button>
     </div>
-    <div class="note">名称不要带空格。「打开应用」列表来自被控手机上报的已安装应用（下拉留空时才用手输栏，可填完整包名）。
+    <div class="app-line">
+      <span id="appStatus" class="app-status">「打开应用」下拉会在设备码 / 口令就绪后，自动从被控手机拉取；也可点右侧按钮刷新。</span>
+      <button id="refreshApps" class="ghost">刷新应用列表</button>
+    </div>
+    <div class="note">名称不要带空格。「打开应用」列表由被控手机实时上报，直接从下拉选择要拉起的应用（无需手填包名）。
       自动打卡需本机校准，远程默认关闭。指令实时执行，结果看下方「最近指令与结果」；重名会被拒绝。</div>
   </div>
 
@@ -224,9 +230,11 @@
     deviceInput.value = v
     localStorage.setItem('st_device', v)
     clearInputError()
+    appsLoaded = false
     renderDeviceLine()
     loadTimers()
     loadLogs()
+    requestApps(true)
   })
 
   if (EMBED) {
@@ -241,6 +249,8 @@
   $('password').addEventListener('change', e => {
     localStorage.setItem(pwKey, e.target.value.trim())
     clearInputError()
+    appsLoaded = false
+    requestApps(true)
   })
 
   let toastTimer
@@ -263,7 +273,7 @@
       ({ '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;' }[c]))
   }
 
-  async function sendCommand(text) {
+  async function sendCommand(text, silent) {
     const pw = $('password').value.trim()
     if (!pw) { toast('请先填写控制口令'); reportInputError('控制口令为空'); return }
     try {
@@ -284,11 +294,14 @@
           }] })
         }).catch(() => {})
       }
-      toast('指令已发出，手机实时执行；结果看下方「最近指令与结果」')
-      $('cmd').value = ''
+      if (!silent) {
+        toast('指令已发出，手机实时执行；结果看下方「最近指令与结果」')
+        $('cmd').value = ''
+      }
       loadLogs()
     } catch (e) {
-      toast('下发失败：' + (e.message || e))
+      if (!silent) toast('下发失败：' + (e.message || e))
+      else $('appStatus').textContent = '请求失败：' + (e.message || e)
     }
   }
 
@@ -303,21 +316,46 @@
   })
 
   // 被控手机上报的已安装应用，填进「打开应用」下拉（值用包名，避免中文名带空格）
+  let appsLoaded = false
+  let appsRequestedFor = ''
   function fillApps(list) {
+    const arr = Array.isArray(list) ? list : []
+    if (!arr.length) return
     const sel = $('newApp')
     const keep = sel.value
+    const sorted = arr.slice().sort((a, b) => String(a.label || '').localeCompare(String(b.label || ''), 'zh-CN'))
     sel.innerHTML = '<option value="">打开应用：钉钉（默认）</option>' +
-      (Array.isArray(list) ? list : []).map(a =>
-        `<option value="${esc(a.pkg)}">${esc(a.label)}</option>`).join('')
+      sorted.map(a => `<option value="${esc(a.pkg)}">${esc(a.label || a.pkg)}</option>`).join('')
     if (keep) sel.value = keep
+    appsLoaded = true
+    $('appStatus').textContent = '已从被控手机获取 ' + sorted.length + ' 个应用，直接下拉选择即可。'
   }
+
+  // 凭证就绪后主动向被控手机请求应用列表：
+  // 下发一条「定时器 应用列表」指令，手机执行后把 JSON 回执写进 st_commands.result，
+  // loadLogs 识别 APPS| 前缀后填进下拉。口令若错，手机会回「口令不对」→ 走输入错误弹窗。
+  function requestApps(force) {
+    const key = DEVICE + '|' + $('password').value.trim()
+    if (!force && appsRequestedFor === key && appsLoaded) return
+    if (!$('password').value.trim()) {
+      $('appStatus').textContent = '请先填控制口令，再从被控手机拉取应用列表。'
+      return
+    }
+    appsRequestedFor = key
+    $('appStatus').textContent = '正在向被控手机请求应用列表…'
+    sendCommand('定时器 应用列表', true)
+  }
+  $('refreshApps').addEventListener('click', () => {
+    appsLoaded = false
+    requestApps(true)
+  })
 
   // 远程新增：和手机端新增表单一一对应，拼成带可选项的指令，由手机端解析落库排期
   $('addTimer').addEventListener('click', () => {
     const name = $('newName').value.trim()
     const time = $('newTime').value.trim()
     const rule = $('newRepeat').value
-    const app = $('newApp').value.trim() || $('newAppManual').value.trim()
+    const app = $('newApp').value.trim()
     const jitter = $('newJitter').value
     const launch = $('newLaunch').value
     if (!name) { toast('请填写定时名称'); return }
@@ -325,7 +363,6 @@
     if (!/^\d{1,2}[:：.点时]\d{1,2}分?$/.test(time) && !/^\d{1,2}点半$/.test(time) && !/^\d{3,4}$/.test(time)) {
       toast('时间格式如 08:30 / 8点半 / 0830'); return
     }
-    if (/\s/.test(app)) { toast('应用名不能带空格，请用下拉选择或填完整包名'); return }
     let cmd = `定时器 新增 ${name} ${time} ${rule}`
     if (app) cmd += ` 应用=${app}`
     if (jitter !== '准时') cmd += ` 精度=${jitter}`
@@ -426,7 +463,16 @@
         const state = r.status === 'pending' ? '等待执行'
           : r.status === 'done' ? '<span class="ok">已完成</span>'
           : `<span class="fail">失败</span>`
-        const result = r.result ? String(r.result) : ''
+        let result = r.result ? String(r.result) : ''
+        // 应用列表回执：APPS|<json>|<可读文本>。解析 JSON 填下拉，日志只显示可读部分。
+        if (result.startsWith('APPS|')) {
+          const parts = result.split('|')
+          try {
+            const json = JSON.parse(parts[1])
+            if (Array.isArray(json) && json.length) fillApps(json)
+          } catch (e) {}
+          result = parts[2] || '已返回应用列表'
+        }
         const rejected = /口令|拒绝|未设置/.test(result)
         return `<div class="log">
           <span class="cmd">${esc(r.cmd_text)}</span> · ${esc(r.source)} · ${fmtTime(r.created_at)} · ${state}
@@ -438,6 +484,8 @@
 
   loadTimers()
   loadLogs()
+  // 凭证就绪后自动拉取一次被控手机的应用列表（口令为空时 requestApps 会提示，不会乱发）
+  requestApps()
   setInterval(loadTimers, 15000)
   // 实时执行后结果回写很快，日志缩短到 5 秒一刷，点完按钮马上能看到回执
   setInterval(loadLogs, 5000)

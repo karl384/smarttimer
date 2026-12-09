@@ -707,3 +707,40 @@ Edge 浏览器打开 Supabase 控制台，助手接管页面全程操作。
   2,141,512 字节，SHA-256 `676e43bb53e4adee09f1c974434c3e6559c85743faab0c1c6301ed0696b712d1`；
   `aapt` 确认 199/1.9.8，`apksigner verify --print-certs` 证书与 v1.9.6/1.9.7 一致，可覆盖安装。
 - 顺手把 id=7（设备码误写 `st-fpfyrb` 的永久 pending）PATCH 成 done 并写明原因，云端 pending 清零。
+
+---
+
+## v1.9.9：修复设备列表不显示 + 应用列表主动拉取下拉选（2026-12-09）
+
+### 起因（用户真机截图反馈）
+1. 「控制另一台手机」里已记住 1 台设备，但点开只有「管理 / 取消 / +新设备」——**设备条目没渲染出来**，
+   存了却点不到、用不了。
+2. 远程新增里「打开应用」只有「钉钉（默认）」+ 手填包名框，用户要的是**凭证正确后自动拉取
+   被控手机的应用列表、直接下拉选**，而不是手填包名/应用名。
+
+### 修复 1：设备列表不显示
+- 根因：`AlertDialog.Builder.setMessage()` + `setItems()` 组合在部分国产 ROM（realme UI）上
+  被系统布局吞掉列表，只剩 message 文本和按钮。
+- `RemotePeerDialogs.showPicker` / `showManageDialog` 改为自定义 `LinearLayout + TextView` 条目
+  （`peerItem()`），用 `setView(ScrollView)` 承载，`setOnClickListener` 处理连接 / 删除，
+  不再依赖 `setItems`。镜像已同步。
+
+### 修复 2：应用列表主动拉取 + 下拉选择
+- 被控端 `RemoteCommandParser` 新增 `Kind.APPS`，别名「应用列表 / 应用 / 应用清单 / apps」；
+  `RemoteCommandExecutor.appsText()` 返回 `APPS|<JSON数组>|<可读文本>`，JSON 里是
+  `{label, pkg}`（取 `AppLauncher.launchableApps()` 前 200 个）。
+- 控制台 `console.html`：
+  - 删除手输框 `newAppManual`，`addTimer` 只取下拉值；
+  - 凭证（设备码 + 口令）就绪后 `requestApps()` 自动静默下发 `定时器 应用列表`；
+    设备码 / 口令变更、点「刷新应用列表」都会重新拉取；
+  - `loadLogs()` 识别 `APPS|` 前缀 → `JSON.parse` → `fillApps()` 按中文名排序填下拉，
+    日志里只显示可读文本；口令错时手机回「口令不对」→ 沿用既有输入错误弹窗逻辑；
+  - 新增 `appStatus` 行显示拉取状态。
+- 因此「凭证正确才拉到列表」天然成立：口令错 → 指令被拒 → 弹输入错误，不会填出应用。
+
+### 产物
+- versionCode **200** / versionName **1.9.9**；`智能定时器_v1.9.9.apk` 2,143,528 字节，
+  SHA-256 `7a9dcc91b14231ba9182b1ecb64388077366245b88ac1d2eb11bd8a7635aca8e`；
+  aapt 确认 200/1.9.9，apksigner 证书与旧版一致，可覆盖安装。
+- `assets/console.html` 与 `smarttimer-console/console.html` 同步；JS 语法 `node --check` 通过。
+- 依赖不变（okhttp 4.12.0）；`gradle assembleRelease` 编译通过。

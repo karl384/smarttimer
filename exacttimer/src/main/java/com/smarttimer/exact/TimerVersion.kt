@@ -7,7 +7,7 @@ package com.smarttimer.exact
 object TimerVersion {
 
     /** 「智能定时器」App 版本号 */
-    const val APP_VERSION = "1.9.8"
+    const val APP_VERSION = "1.9.9"
 
     /** App 名称 */
     const val APP_NAME = "智能定时器"
@@ -31,8 +31,10 @@ object TimerVersion {
      *         统一在输入窗口提示「输入错误」并原地修改；新增远程「新增定时」指令
      * v1.9.8 远程指令实时执行（Realtime 广播 + 前台服务 WebSocket，1 分钟轮询兜底）；
      *         按 #编号 精确操作同名定时；远程新增补齐任意 App / 触发精度 / 是否自动打开
+     * v1.9.9 修复已记住设备列表在部分国产 ROM 上不显示；控制台凭证就绪后主动拉取
+     *         被控手机应用列表并改为下拉选择；新增「定时器 应用列表」指令
      */
-    const val MODULE_VERSION = "1.9.8"
+    const val MODULE_VERSION = "1.9.9"
 
     val display: String get() = "$APP_NAME v$APP_VERSION"
 
@@ -40,12 +42,9 @@ object TimerVersion {
     val releaseNote: String
         get() = """
             v$APP_VERSION 更新内容
-            · 远程指令改为实时执行：指令一发出手机立即收到并执行（约 1 秒），
-              不再等 5 分钟轮询；断线或后台被清理时仍有 1 分钟轮询兜底
-            · 同名定时可用 #编号 精确操作：定时器 停用 #552382，控制台按钮已改用编号
-            · 远程新增补齐配置：可选被控手机上的任意 App、准时/提前/延后随机、
-              是否自动打开，和手机上手动新增一致（自动打卡仍需本机校准，默认关闭）
-            · 被控手机上报已安装应用列表，控制台下拉直接选
+            · 修复「控制另一台手机」已记住的设备列表在部分国产 ROM 上不显示的问题
+            · 远程新增的应用改为自动拉取被控手机应用列表、直接下拉选择，无需手填包名
+            · 新增「定时器 应用列表」指令；保留实时执行、#编号 精确操作
             · 保留设备记忆、输入错误提示、在线更新（SHA-256 校验）与短信/云端双通道
         """.trimIndent()
 }

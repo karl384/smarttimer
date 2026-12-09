@@ -22,8 +22,8 @@ android {
         applicationId = "com.smarttimer.exact"
         minSdk = 24
         targetSdk = 34
-        versionCode = 199
-        versionName = "1.9.8"
+        versionCode = 200
+        versionName = "1.9.9"
     }
 
     signingConfigs {

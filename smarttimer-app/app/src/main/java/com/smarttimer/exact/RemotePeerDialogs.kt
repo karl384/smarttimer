@@ -59,6 +59,43 @@ object RemotePeerDialogs {
     private fun displayName(p: PeerDevice): String =
         if (p.alias.isBlank()) p.id else "${p.alias}（${p.id}）"
 
+    private fun fmtTime(ms: Long): String =
+        if (ms <= 0) "" else
+            java.text.SimpleDateFormat("MM-dd HH:mm", java.util.Locale.getDefault())
+                .format(java.util.Date(ms))
+
+    /**
+     * 设备条目用自定义 View 渲染，不用 AlertDialog.setItems()。
+     * 原因：部分国产 ROM（如 realme UI）同时设置 setMessage() + setItems() 时，
+     * 列表会被系统布局吞掉，只剩提示文字和按钮，导致「记住了却点不到」。
+     */
+    private fun peerItem(
+        context: Context,
+        title: String,
+        sub: String,
+        onClick: () -> Unit
+    ): View {
+        val lp = LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT,
+            LinearLayout.LayoutParams.WRAP_CONTENT
+        )
+        lp.topMargin = dp(context, 8)
+        return LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutParams = lp
+            setPadding(dp(context, 14), dp(context, 11), dp(context, 14), dp(context, 11))
+            setBackgroundColor(0xFFEFF6FF.toInt())
+            addView(TextView(context).apply {
+                text = title
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
+                typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+                setTextColor(0xFF1D4ED8.toInt())
+            })
+            if (sub.isNotBlank()) addView(note(context, sub))
+            setOnClickListener { onClick() }
+        }
+    }
+
     /** 打开入口：有记录就列出来点选，没有就直接进输入窗口 */
     fun showPicker(activity: Activity, onConnect: (PeerDevice) -> Unit) {
         val peers = RemoteSettings.peerDevices(activity)
@@ -66,19 +103,32 @@ object RemotePeerDialogs {
             showAddDialog(activity, onConnect = onConnect)
             return
         }
-        val items = peers.map { "${displayName(it)}　·　口令已记住，点一下直接连" }.toTypedArray()
-        AlertDialog.Builder(activity)
-            .setTitle("控制另一台手机")
-            .setMessage("已记住 ${peers.size} 台设备，不用再输设备码和口令。")
-            .setItems(items) { _, which ->
-                val p = peers[which]
-                RemoteSettings.touchPeer(activity, p.id)
-                onConnect(p)
-            }
+        lateinit var dialog: AlertDialog
+        val box = LinearLayout(activity).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(activity, 20), dp(activity, 8), dp(activity, 20), dp(activity, 4))
+        }
+        box.addView(note(activity, "点设备名直接连接，不用再输设备码和口令；最多记住 12 台。"))
+        peers.forEach { p ->
+            box.addView(peerItem(
+                activity,
+                displayName(p),
+                "最近使用：" + fmtTime(p.lastUsed),
+                onClick = {
+                    dialog.dismiss()
+                    RemoteSettings.touchPeer(activity, p.id)
+                    onConnect(p)
+                }
+            ))
+        }
+        dialog = AlertDialog.Builder(activity)
+            .setTitle("控制另一台手机 · 已记住 ${peers.size} 台")
+            .setView(ScrollView(activity).apply { addView(box) })
             .setPositiveButton("+ 新设备") { _, _ -> showAddDialog(activity, onConnect = onConnect) }
             .setNeutralButton("管理") { _, _ -> showManageDialog(activity, onConnect) }
             .setNegativeButton("取消", null)
-            .show()
+            .create()
+        dialog.show()
     }
 
     /** 管理已记住的设备：点条目删除，另有「清除全部」和「+ 新设备」 */
@@ -89,15 +139,28 @@ object RemotePeerDialogs {
             showAddDialog(activity, onConnect = onConnect)
             return
         }
-        val items = peers.map { "删除　${displayName(it)}" }.toTypedArray()
-        AlertDialog.Builder(activity)
-            .setTitle("管理已记住的设备")
-            .setMessage("点条目删除单台设备；口令只保存在本机的 App 私有存储里。")
-            .setItems(items) { _, which ->
-                RemoteSettings.forgetPeer(activity, peers[which].id)
-                toast(activity, "已删除 ${peers[which].id}")
-                showPicker(activity, onConnect)
-            }
+        lateinit var dialog: AlertDialog
+        val box = LinearLayout(activity).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(activity, 20), dp(activity, 8), dp(activity, 20), dp(activity, 4))
+        }
+        box.addView(note(activity, "点某台设备即可删除；口令只保存在本机 App 私有存储里。"))
+        peers.forEach { p ->
+            box.addView(peerItem(
+                activity,
+                "删除　${displayName(p)}",
+                "点这里移除这台设备",
+                onClick = {
+                    RemoteSettings.forgetPeer(activity, p.id)
+                    toast(activity, "已删除 ${p.id}")
+                    dialog.dismiss()
+                    showPicker(activity, onConnect)
+                }
+            ))
+        }
+        dialog = AlertDialog.Builder(activity)
+            .setTitle("管理已记住的设备 · ${peers.size} 台")
+            .setView(ScrollView(activity).apply { addView(box) })
             .setPositiveButton("+ 新设备") { _, _ -> showAddDialog(activity, onConnect = onConnect) }
             .setNeutralButton("清除全部") { _, _ ->
                 AlertDialog.Builder(activity)
@@ -106,13 +169,15 @@ object RemotePeerDialogs {
                     .setPositiveButton("确认清除") { _, _ ->
                         RemoteSettings.clearPeers(activity)
                         toast(activity, "已清除全部记录")
+                        dialog.dismiss()
                         showAddDialog(activity, onConnect = onConnect)
                     }
-                    .setNegativeButton("取消") { _, _ -> showManageDialog(activity, onConnect) }
+                    .setNegativeButton("取消", null)
                     .show()
             }
             .setNegativeButton("返回") { _, _ -> showPicker(activity, onConnect) }
-            .show()
+            .create()
+        dialog.show()
     }
 
     /**

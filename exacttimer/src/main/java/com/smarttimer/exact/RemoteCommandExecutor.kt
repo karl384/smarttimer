@@ -16,6 +16,7 @@ object RemoteCommandExecutor {
     fun execute(context: Context, command: RemoteCommandParser.Command): String = try {
         when (command.kind) {
             RemoteCommandParser.Kind.STATUS -> statusText(context)
+            RemoteCommandParser.Kind.APPS -> appsText(context)
             RemoteCommandParser.Kind.HELP -> helpText()
             RemoteCommandParser.Kind.ENABLE_ALL -> enableAll(context, true)
             RemoteCommandParser.Kind.DISABLE_ALL -> enableAll(context, false)
@@ -50,9 +51,27 @@ object RemoteCommandExecutor {
         return "共 ${timers.size} 条定时：\n$body"
     }
 
+    /**
+     * 应用清单：返回可被拉起的应用，供控制台「远程新增」下拉选择。
+     * 前綴 APPS| 后跟 JSON 数组，控制台识别这个前缀后直接填进下拉框，
+     * 同时仍把可读文本拼在后面，短信/日志里也能看懂。
+     */
+    private fun appsText(context: Context): String {
+        val apps = AppLauncher.launchableApps(context).take(200)
+        val arr = org.json.JSONArray()
+        apps.forEach { arr.put(org.json.JSONObject().apply {
+            put("label", it.label)
+            put("pkg", it.packageName)
+        }) }
+        val preview = apps.take(8).joinToString("、") { it.label }
+        val more = if (apps.size > 8) " 等 ${apps.size} 个" else ""
+        return "APPS|${arr}|已上报 ${apps.size} 个可拉起应用：$preview$more"
+    }
+
     private fun helpText(): String = buildString {
         append("可用指令（以「定时器」开头）：\n")
         append("定时器 状态\n")
+        append("定时器 应用列表（拉取本机可拉起的应用，供远程新增下拉选择）\n")
         append("定时器 启用 名称\n")
         append("定时器 停用 名称\n")
         append("定时器 删除 名称\n")
