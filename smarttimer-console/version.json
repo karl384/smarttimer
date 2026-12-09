@@ -1,7 +1,7 @@
 {
-  "versionCode": 203,
-  "versionName": "1.9.12",
-  "apkUrl": "https://smarttimer-console.pages.dev/app-release.apk",
-  "sha256": "a9068e3ebb19c6efbf179211c0870d7be0ff53a4712ba5daab33d342eff79c77",
-  "notes": "修复 v1.9.11 加固后远程控制不可用的问题；安全加固：口令改 HMAC 签名校验，不再明文上云。升级顺序：先执行 Supabase 安全加固 SQL，再升级被控手机，最后升级控制端。"
+  "versionCode": 204,
+  "versionName": "1.9.13",
+  "apkUrl": "https://smarttimer-console-new.pages.dev/app-release.apk",
+  "sha256": "584543b4b44923a0d21dd907c9f5ea5251203bb7f9e06cc8f5b97d9112f4073c",
+  "notes": "在线更新与网页控制台迁移到新域名 smarttimer-console-new.pages.dev；保留口令 HMAC 签名、防重放与实时远程控制。旧版用户需手动安装本版本一次，后续更新走新域名。"
 }

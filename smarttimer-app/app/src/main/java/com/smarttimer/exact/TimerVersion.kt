@@ -7,7 +7,7 @@ package com.smarttimer.exact
 object TimerVersion {
 
     /** 「智能定时器」App 版本号 */
-    const val APP_VERSION = "1.9.12"
+    const val APP_VERSION = "1.9.13"
 
     /** App 名称 */
     const val APP_NAME = "智能定时器"
@@ -38,8 +38,9 @@ object TimerVersion {
      *         收紧 Supabase RLS 与列权限，指令表自动过期清理
      * v1.9.12 修复加固后列级权限导致的两个问题：拉取指令不能用 SELECT *（改显式列），
      *         回写结果不能要 return=representation（改 204），否则远程控制不可用
+     * v1.9.13 在线更新与网页控制台迁到新 Cloudflare 账户（smarttimer-console-new.pages.dev）
      */
-    const val MODULE_VERSION = "1.9.12"
+    const val MODULE_VERSION = "1.9.13"
 
     val display: String get() = "$APP_NAME v$APP_VERSION"
 
@@ -47,9 +48,9 @@ object TimerVersion {
     val releaseNote: String
         get() = """
             v$APP_VERSION 更新内容
-            · 修复 v1.9.11 加固后远程控制不可用的问题（拉取指令/回写结果需适配列级权限）
-            · 安全加固：控制口令不再明文上云，改为 HMAC 签名校验，数据库泄露也拿不到口令
-            · 指令加时间戳 + 随机数防重放；收紧云端权限、指令自动过期清理
-            · 重要：需先在 Supabase 执行一次安全加固 SQL，且两台手机都升级本版本
+            · 在线更新与网页控制台迁移到新域名 smarttimer-console-new.pages.dev
+            · 保留 v1.9.12 安全加固修复：口令 HMAC 签名、不明文上云、防重放
+            · 保留实时执行、#编号 精确操作、任意 App / 触发精度 / 是否自动打开
+            · 旧版用户需手动安装本版本一次，后续更新走新域名
         """.trimIndent()
 }

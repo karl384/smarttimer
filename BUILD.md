@@ -813,3 +813,20 @@ Edge 浏览器打开 Supabase 控制台，助手接管页面全程操作。
   会随人数线性爆炸；指令表只增不删。
 - 建议：① 已在做的 HMAC + RLS + 过期清理（安全优先）；② 引入账号体系 RLS 按 auth.uid() 隔离；
   ③ 用系统推送替代常驻 WebSocket 长连接；④ 状态变更才上报、日志定期清理。
+
+### v1.9.12 安全加固兼容性修复（2026-12-09）
+- 已在 Supabase SQL Editor 执行 `supabase-security.sql` 核心语句，成功；通过 API 清空历史明文口令并复查为空。
+- 修复加固后列级权限引入的两个致命问题：`fetchPendingCommands` 的 `SELECT *` 会触碰被撤权 passwd 列报 42501，
+  改显式列 SELECT；`finishCommand` 的 `return=representation` 回写整行失败，改无返回体 PATCH（204）。
+- 产物 versionCode **203** / 1.9.12，SHA-256 `a9068e3ebb19c6efbf179211c0870d7be0ff53a4712ba5daab33d342eff79c77`，
+  签名证书与旧版一致；GitHub Release v1.9.12 已上传。
+
+### v1.9.13 在线更新域名迁移（2026-12-09）
+- 旧 `smarttimer-console.pages.dev` 属于旧 Cloudflare 账户 `f1f4c6ba...`（kltscx8@gmail.com）。
+- 当前登录账户 `547905851@qq.com`（account ID `54c98b40444761adfbbdda8ac1a63f26`）下无旧项目；
+  用户选择在当前账户新建项目，创建 `smarttimer-console-new`，生产域名 **https://smarttimer-console-new.pages.dev**。
+- `AppUpdater.VERSION_URL` 与 `version.json.apkUrl` 已迁到新域名；GitHub raw 备用源保持不变。
+- 部署验证：index HTTP 200；version.json 为 v204 / 1.9.13；`Cache-Control: no-store` 生效；
+  服务器 APK SHA-256 与本地完全一致。
+- 产物 versionCode **204** / 1.9.13，SHA-256 `584543b4b44923a0d21dd907c9f5ea5251203bb7f9e06cc8f5b97d9112f4073c`。
+- **旧版用户需手动安装 v1.9.13 一次**，因为旧 App 仍检查旧域名；安装后后续更新走新域名。

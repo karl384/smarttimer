@@ -12,8 +12,8 @@ if [ -z "${CF_TOKEN:-}" ]; then
   exit 1
 fi
 
-ACCOUNT_ID="f1f4c6ba2525e14f87566a15ada298a9"
-PROJECT="smarttimer-console"
+ACCOUNT_ID="54c98b40444761adfbbdda8ac1a63f26"
+PROJECT="smarttimer-console-new"
 
 rm -rf dist
 mkdir -p dist
@@ -25,7 +25,7 @@ cat > dist/_headers <<'HEADERS'
   Cache-Control: no-store, must-revalidate
 HEADERS
 # 在线更新用的 APK：优先用参数指定的路径，否则用上级目录里最新的 v1.9.8 签名包
-APK_SRC="${1:-../智能定时器_v1.9.12.apk}"
+APK_SRC="${1:-../智能定时器_v1.9.13.apk}"
 if [ -f "$APK_SRC" ]; then
   cp "$APK_SRC" dist/app-release.apk
   echo "已打包 APK：$APK_SRC → dist/app-release.apk"

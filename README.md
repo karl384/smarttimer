@@ -2,7 +2,7 @@
 
 一个 Android 精准定时工具：到点用系统闹钟级别的精度把你需要的 App 拉到最前面，可配合自动点击完成打卡，并支持短信 / 云端双通道远程控制。
 
-> 当前版本 **v1.9.12**（`com.smarttimer.exact`，minSdk 24 / targetSdk 34，versionCode 203）
+> 当前版本 **v1.9.13**（`com.smarttimer.exact`，minSdk 24 / targetSdk 34，versionCode 204）
 
 ## 下载
 
@@ -10,8 +10,8 @@
 |---|---|
 | APK（最新版） | https://github.com/karl384/smarttimer/releases/latest |
 | 源码仓库 | https://github.com/karl384/smarttimer |
-| 网页控制台 | https://smarttimer-console.pages.dev |
-| 在线更新清单 | https://smarttimer-console.pages.dev/version.json |
+| 网页控制台 | https://smarttimer-console-new.pages.dev |
+| 在线更新清单 | https://smarttimer-console-new.pages.dev/version.json |
 
 ## 功能
 
@@ -35,13 +35,13 @@
 
 ## 在线更新
 
-`AppUpdater.kt` 从 `https://smarttimer-console.pages.dev/version.json`（备用源：`https://raw.githubusercontent.com/karl384/smarttimer/main/smarttimer-console/version.json`）读取版本清单：
+`AppUpdater.kt` 从 `https://smarttimer-console-new.pages.dev/version.json`（备用源：`https://raw.githubusercontent.com/karl384/smarttimer/main/smarttimer-console/version.json`）读取版本清单：
 
 ```json
 {
-  "versionCode": 203,
-  "versionName": "1.9.12",
-  "apkUrl": "https://smarttimer-console.pages.dev/app-release.apk",
+  "versionCode": 204,
+  "versionName": "1.9.13",
+  "apkUrl": "https://smarttimer-console-new.pages.dev/app-release.apk",
   "sha256": "APK 的 SHA-256，填写后强制校验",
   "notes": "更新说明"
 }
@@ -132,12 +132,12 @@ keyPassword=***
 
 ### 使用方式
 
-1. 被控手机：升级到 v1.9.11 并开启「云端指令控制」→ 首页「远程控制台」卡片查看设备码，设置口令。
+1. 被控手机：升级到 v1.9.13 并开启「云端指令控制」→ 首页「远程控制台」卡片查看设备码，设置口令。
    开启后会出现一个「远程控制」常驻通知，说明实时通道在线；这是即时执行的前提。
 2. 控制端：
    - 另一台装同款 App → 「控制另一台手机」→ 首次填设备码 + 口令（可写备注、勾选「记住」）；
      以后再点会列出已记住的设备，点一下直接连，不用再输。列表里可删除单台或清除全部。
-   - 或浏览器打开网页控制台 `https://smarttimer-console.pages.dev` → 填被控设备码 + 口令（浏览器本地也会记住）。
+   - 或浏览器打开网页控制台 `https://smarttimer-console-new.pages.dev` → 填被控设备码 + 口令（浏览器本地也会记住）。
 3. 控制台顶栏「切换」可随时换被控设备；设备码或口令不对时，App 会重新弹出输入窗口，
    红字提示「输入错误」并预填刚才的值，改完直接重连。
 4. 指令发出后被控手机立即执行，控制台日志每 5 秒刷新显示回执；同名定时按 `#编号` 逐条操作。

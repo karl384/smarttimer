@@ -21,14 +21,14 @@ import java.security.MessageDigest
  * 在线更新检查与安装。
  *
  * 版本清单托管在 Cloudflare Pages（国内可达），GitHub raw 作为备用源：
- *   https://smarttimer-console.pages.dev/version.json
+ *   https://smarttimer-console-new.pages.dev/version.json
  *   https://raw.githubusercontent.com/<owner>/<repo>/main/version.json
  *
  * 清单格式：
  * {
  *   "versionCode": 197,
  *   "versionName": "1.9.6",
- *   "apkUrl": "https://smarttimer-console.pages.dev/app-release.apk",
+ *   "apkUrl": "https://smarttimer-console-new.pages.dev/app-release.apk",
  *   "sha256": "可选，APK 的 SHA-256，填写后强制校验",
  *   "notes": "更新说明"
  * }
@@ -37,7 +37,7 @@ import java.security.MessageDigest
  */
 object AppUpdater {
 
-    const val VERSION_URL = "https://smarttimer-console.pages.dev/version.json"
+    const val VERSION_URL = "https://smarttimer-console-new.pages.dev/version.json"
     private const val BACKUP_VERSION_URL =
         "https://raw.githubusercontent.com/karl384/smarttimer/main/smarttimer-console/version.json"
     private const val PREFS = "app_updater"
