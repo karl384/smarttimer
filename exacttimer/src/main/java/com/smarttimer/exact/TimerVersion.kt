@@ -7,7 +7,7 @@ package com.smarttimer.exact
 object TimerVersion {
 
     /** 「智能定时器」App 版本号 */
-    const val APP_VERSION = "1.9.10"
+    const val APP_VERSION = "1.9.11"
 
     /** App 名称 */
     const val APP_NAME = "智能定时器"
@@ -34,8 +34,10 @@ object TimerVersion {
      * v1.9.9 修复已记住设备列表在部分国产 ROM 上不显示；控制台凭证就绪后主动拉取
      *         被控手机应用列表并改为下拉选择；新增「定时器 应用列表」指令
      * v1.9.10 修复远程新增「打开应用」下拉被定时刷新反复重建、无法选择的问题
+     * v1.9.11 安全加固：口令不再明文上云，改为 HMAC-SHA256 签名校验（含时间戳+nonce 防重放）；
+     *         收紧 Supabase RLS 与列权限，指令表自动过期清理
      */
-    const val MODULE_VERSION = "1.9.10"
+    const val MODULE_VERSION = "1.9.11"
 
     val display: String get() = "$APP_NAME v$APP_VERSION"
 
@@ -43,9 +45,9 @@ object TimerVersion {
     val releaseNote: String
         get() = """
             v$APP_VERSION 更新内容
+            · 安全加固：控制口令不再明文上云，改为 HMAC 签名校验，数据库泄露也拿不到口令
+            · 指令加时间戳 + 随机数防重放；收紧云端权限、指令自动过期清理
+            · 重要：需先在 Supabase 执行一次安全加固 SQL，且两台手机都升级本版本
             · 修复远程新增「打开应用」下拉被定时刷新反复重建、无法选择的问题
-            · 应用列表只在内容变化、且你没在操作下拉时更新，选择过程不会再被打断
-            · 保留实时执行、#编号 精确操作、任意 App / 触发精度 / 是否自动打开
-            · 保留设备记忆、输入错误提示、在线更新（SHA-256 校验）与短信/云端双通道
         """.trimIndent()
 }

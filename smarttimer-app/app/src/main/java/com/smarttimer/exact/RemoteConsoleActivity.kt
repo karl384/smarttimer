@@ -180,6 +180,16 @@ class RemoteConsoleActivity : Activity() {
                 runCatching { CloudApi.notifyNewCommand(device) }
             }.start()
         }
+
+        /**
+         * App 内置控制台用原生 HMAC 给指令签名，不依赖 WebView 的 crypto.subtle
+         * 是否处于安全上下文。网页版没有这个桥，走页面内的 Web Crypto。
+         * 拼接顺序与被控端 CommandAuth.canonical 一致：device|cmd|ts|nonce
+         */
+        @JavascriptInterface
+        fun signCommand(pw: String, device: String, cmd: String, ts: Long, nonce: String): String {
+            return CommandAuth.hmacSha256Hex(pw, CommandAuth.canonical(device, cmd, ts, nonce))
+        }
     }
 
     override fun onDestroy() {

@@ -36,21 +36,25 @@ object CloudCommandPoller {
                 val row = commands.optJSONObject(i) ?: continue
                 val id = row.optLong("id", -1L)
                 val text = row.optString("cmd_text", "")
-                val pass = row.optString("passwd", "")
                 if (id < 0 || text.isBlank()) continue
 
-                // 云端来源一律要求口令，口令未设置视为全部拒绝
-                val result = when {
-                    password.isBlank() -> "未设置控制口令，指令被拒绝。请在本机「智能定时器 → 远程控制」里设置口令。"
-                    pass != password -> "口令不对，指令被拒绝。"
-                    else -> try {
+                // v1.9.11 安全加固：不再读明文口令，改用 HMAC 签名校验。
+                // 云端只存签名/时间戳/nonce，口令留在两端本地，数据库泄露也拿不到口令。
+                val device = RemoteSettings.deviceId(context)
+                val ts = row.optLong("ts", 0L)
+                val nonce = row.optString("nonce", "")
+                val sig = row.optString("sig", "")
+                val verified = CommandAuth.verify(context, password, device, text, ts, nonce, sig)
+                val result = when (verified) {
+                    is CommandAuth.VerifyResult.Rejected -> verified.reason
+                    is CommandAuth.VerifyResult.Ok -> try {
                         val cmd = RemoteCommandParser.parseBody(text.removePrefix("定时器"))
                         RemoteCommandExecutor.execute(context, cmd)
                     } catch (e: RemoteCommandParser.ParseException) {
                         e.message ?: "指令格式不对"
                     }
                 }
-                CloudApi.finishCommand(id, ok = password.isNotBlank() && pass == password, result = result)
+                CloudApi.finishCommand(id, ok = verified is CommandAuth.VerifyResult.Ok, result = result)
                 Log.i(TAG, "cloud command #$id executed: ${result.take(80)}")
                 executed += 1
             }

@@ -1,7 +1,7 @@
 {
-  "versionCode": 201,
-  "versionName": "1.9.10",
+  "versionCode": 202,
+  "versionName": "1.9.11",
   "apkUrl": "https://smarttimer-console.pages.dev/app-release.apk",
-  "sha256": "749c17fea913f478ffb03ca366e6b51462ee40ce4feeb3ccd14d82d6abdc931f",
-  "notes": "修复远程新增「打开应用」下拉被定时刷新反复重建、无法选择的问题；应用列表只在内容变化且你没在操作下拉时更新。"
+  "sha256": "a7228e72be949dfba8ca162e3b542b693a33b203dc7271b3a86406d2a1729f2e",
+  "notes": "安全加固：口令改为 HMAC 签名校验，不再明文上云；需先执行 Supabase 安全加固 SQL，再升级两台手机。"
 }

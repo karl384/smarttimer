@@ -769,3 +769,47 @@ Edge 浏览器打开 Supabase 控制台，助手接管页面全程操作。
   aapt 确认 201/1.9.10，`gradle assembleRelease` 编译通过，签名证书不变可覆盖安装。
 - `smarttimer-console/version.json`、`deploy.sh` 默认 APK 路径、README 版本号同步；
   镜像工程 `TimerVersion.kt` 同步。
+
+---
+
+## v1.9.11：安全加固（口令不再明文上云）（2026-12-09）
+
+### 起因
+用户问「成千上万人用，服务器能否扛住」。核查发现比容量更严重的安全问题：
+`supabase-setup.sql` 里两张表 RLS 都是 `USING(true)` 对 anon 全放行，publishable key
+硬编码在 APK/网页里可公开获取，且指令表 `passwd` 列**明文存控制口令** ——
+任何人拿到 key 就能读到所有人的口令、伪造指令控制任意手机。
+
+### 修复：HMAC 签名替代明文口令
+- 新增 `CommandAuth.kt`（被控端）：`canonical(device|cmd|ts|nonce)` + `hmacSha256Hex`；
+  `verify()` 做签名恒定时间比对，并校验时间戳 ±5 分钟、nonce 未用过（防重放）。
+- `CloudCommandPoller.kt`：不再读 `passwd`，改读 `sig/ts/nonce` 走 `CommandAuth.verify`，
+  通过才执行；失败原因带「口令/拒绝/过期」字样沿用输入错误弹窗。
+- `console.html`：`sendCommand` 用 `crypto.subtle` 算 HMAC 随指令下发，不再带明文口令；
+  App 内嵌优先走原生桥 `signCommand()`（`RemoteConsoleActivity` 新增），避开 WebView
+  安全上下文限制。网页版与内置副本同步。
+- 验证：Kotlin JCE 与 Web Crypto 对中文口令/中文指令的 HMAC 完全一致（多组向量 PASS）；
+  Kotlin `compileReleaseKotlin` 通过；JS `new Function` 语法通过。
+
+### 服务端加固
+- 新增 `smarttimer-app/supabase-security.sql`（幂等）：加 `sig/ts/nonce` 三列、清空历史明文口令、
+  撤销表级权限改列级授权（passwd 列完全不授权）、重建 RLS（不含 DELETE）、
+  pg_cron 每天清理 7 天前指令。**需用户先在 Supabase SQL Editor 执行**。
+
+### 升级顺序（重要）
+1. 先执行 `supabase-security.sql`；2. 再升级被控手机；3. 最后升级控制端（App/网页）。
+两端版本必须一致，旧版控制台发明文指令会被新版拒绝（安全优先）。
+
+### 产物
+- versionCode **202** / versionName **1.9.11**；`智能定时器_v1.9.11.apk` 2,147,036 字节，
+  SHA-256 `a7228e72be949dfba8ca162e3b542b693a33b203dc7271b3a86406d2a1729f2e`；
+  apksigner 确认证书 SHA-256 `2c5e68a5...` 与旧版一致，可覆盖安装。
+- 镜像工程同步 `CommandAuth.kt` / `CloudCommandPoller.kt` / `RemoteConsoleActivity.kt` /
+  `TimerVersion.kt`；`version.json` / `deploy.sh` / README / dist 同步。
+- **待办**：Cloudflare Pages 线上发布需用户提供 API 令牌（本机无缓存）。
+
+### 规模化建议（未实施，供后续）
+- 容量硬顶：Realtime 免费版 200 并发连接、egress 5GB/月、库 500MB；每分钟全量上报状态
+  会随人数线性爆炸；指令表只增不删。
+- 建议：① 已在做的 HMAC + RLS + 过期清理（安全优先）；② 引入账号体系 RLS 按 auth.uid() 隔离；
+  ③ 用系统推送替代常驻 WebSocket 长连接；④ 状态变更才上报、日志定期清理。

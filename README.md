@@ -2,7 +2,7 @@
 
 一个 Android 精准定时工具：到点用系统闹钟级别的精度把你需要的 App 拉到最前面，可配合自动点击完成打卡，并支持短信 / 云端双通道远程控制。
 
-> 当前版本 **v1.9.10**（`com.smarttimer.exact`，minSdk 24 / targetSdk 34，versionCode 201）
+> 当前版本 **v1.9.11**（`com.smarttimer.exact`，minSdk 24 / targetSdk 34，versionCode 202）
 
 ## 下载
 
@@ -39,8 +39,8 @@
 
 ```json
 {
-  "versionCode": 201,
-  "versionName": "1.9.10",
+  "versionCode": 202,
+  "versionName": "1.9.11",
   "apkUrl": "https://smarttimer-console.pages.dev/app-release.apk",
   "sha256": "APK 的 SHA-256，填写后强制校验",
   "notes": "更新说明"
@@ -51,6 +51,24 @@
 - 下载到 `getExternalFilesDir(Download/update)`，校验 SHA-256 通过才安装，防止下载被篡改
 - 通过 `FileProvider` 暴露 `content://` URI 给系统安装器；Android 8+ 需用户允许「安装未知应用」
 - 发布新版本流程：改 `build.gradle.kts` 版本号与 `TimerVersion.kt` → 编译签名 → 更新 `smarttimer-console/version.json` 的 `versionCode` / `versionName` / `sha256` → 运行 `./deploy.sh <新APK路径>`
+
+## 云端安全（v1.9.11 起）
+
+Supabase 的 publishable key 是公开的，旧版把控制口令明文写在指令表里、RLS 又全放行，
+任何人拿到 key 就能读到所有口令。v1.9.11 起改为：
+
+- 口令只留在控制端与被控端本地，**永不上云**；控制台用口令对 `device|指令|时间戳|nonce`
+  算 HMAC-SHA256 签名，被控端用本地口令重算比对，一致才执行；
+- 加时间戳（±5 分钟）与 nonce 防重放，重发同一条指令会被拒；
+- **升级前必做**：到 Supabase SQL Editor 执行 `smarttimer-app/supabase-security.sql`
+  （幂等，可重复跑），它会加 `sig/ts/nonce` 列、收紧 RLS 与列权限、开启指令 7 天自动过期。
+  不执行的话新版指令缺少这三列会写不进去；
+- **顺序**：先执行 SQL → 再升级被控手机和控制端 App/网页控制台到 v1.9.11。
+  两端版本必须一致，旧版控制台发的明文指令新版会拒绝（安全优先）。
+
+> 这套方案防的是「数据库公开泄露」和「指令伪造」。若要把软件开放给成千上万人，
+> 仍建议引入账号体系（RLS 按 `auth.uid()` 隔离）与系统级推送替代常驻长连接，
+> 详见 BUILD.md 的容量分析。
 
 ## 目录结构
 
@@ -114,7 +132,7 @@ keyPassword=***
 
 ### 使用方式
 
-1. 被控手机：升级到 v1.9.10 并开启「云端指令控制」→ 首页「远程控制台」卡片查看设备码，设置口令。
+1. 被控手机：升级到 v1.9.11 并开启「云端指令控制」→ 首页「远程控制台」卡片查看设备码，设置口令。
    开启后会出现一个「远程控制」常驻通知，说明实时通道在线；这是即时执行的前提。
 2. 控制端：
    - 另一台装同款 App → 「控制另一台手机」→ 首次填设备码 + 口令（可写备注、勾选「记住」）；

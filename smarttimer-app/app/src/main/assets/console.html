@@ -277,13 +277,47 @@
       ({ '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;' }[c]))
   }
 
+  // ---------- HMAC-SHA256 签名：口令只留在本地，永不上云 ----------
+  // 指令表里只存签名 / 时间戳 / nonce。被控手机用本地口令重算签名比对，
+  // 因此公开数据库泄露也拿不到口令、伪造不了指令。与 Kotlin CommandAuth 完全一致。
+  function bytesToHex(buf) {
+    return Array.from(new Uint8Array(buf)).map(b => b.toString(16).padStart(2, '0')).join('')
+  }
+  function randomNonce() {
+    const a = new Uint8Array(12)
+    if (window.crypto && crypto.getRandomValues) crypto.getRandomValues(a)
+    else for (let i = 0; i < a.length; i++) a[i] = Math.floor(Math.random() * 256)
+    return bytesToHex(a.buffer)
+  }
+  async function hmacHex(pw, device, text, ts, nonce) {
+    // App 内嵌：优先走原生 HMAC，彻底避开 WebView 安全上下文限制
+    if (window.__ST_ANDROID__ && window.__ST_ANDROID__.signCommand) {
+      try { return window.__ST_ANDROID__.signCommand(pw, device, text, ts, nonce) } catch (e) {}
+    }
+    const key = await crypto.subtle.importKey(
+      'raw', new TextEncoder().encode(pw),
+      { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']
+    )
+    // 拼接顺序必须与被控端 CommandAuth.canonical 一致：device|cmd|ts|nonce
+    const msg = device + '|' + text + '|' + ts + '|' + nonce
+    const sig = await crypto.subtle.sign('HMAC', key, new TextEncoder().encode(msg))
+    return bytesToHex(sig)
+  }
+
   async function sendCommand(text, silent) {
     const pw = $('password').value.trim()
     if (!pw) { toast('请先填写控制口令'); reportInputError('控制口令为空'); return }
     try {
+      const ts = Date.now()
+      const nonce = randomNonce()
+      const sig = await hmacHex(pw, DEVICE, text, ts, nonce)
       await api('st_commands', {
         method: 'POST',
-        body: JSON.stringify({ device: DEVICE, cmd_text: text, passwd: pw, source: EMBED ? 'app' : 'web' }),
+        body: JSON.stringify({
+          device: DEVICE, cmd_text: text,
+          sig: sig, ts: ts, nonce: nonce,
+          source: EMBED ? 'app' : 'web'
+        }),
       })
       // 实时通知：被控手机的常驻服务订阅了 st-notify-<设备码>，收到立刻拉取执行。
       // App 内置控制台走原生桥（不受跨域限制），网页版直接 fetch。
